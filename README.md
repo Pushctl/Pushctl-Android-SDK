@@ -105,6 +105,8 @@ Use `live_update.event` values `start`, `update`, and `end` over the lifetime of
 
 The notification model exposes presentation details through `androidOptions`, `buttons`, and `isBackgroundMessage`. `androidOptions.toJson()` returns a copy of the Android presentation object. Android-only fields do not affect the iOS SDK.
 
+`data` contains Firebase's string-valued custom data. On sends that preserve JSON types, `customData` also contains numbers, booleans, nulls, arrays, and objects, with literal strings kept as strings. It includes custom keys that share a name with a notification display field, such as `title`. Both are available in notification and button callbacks.
+
 For metric cards, semantic text, and segmented progress, see the [Android 17 notification customizer example](examples/android-17-notifications/README.md). Apps opt into the newer AndroidX APIs while keeping the SDK's existing actions and older-device fallback.
 
 An explicit FCM notification payload can be shown directly by Firebase while the app is in the background. Pushctl can consume its tracking data when the resulting intent reaches your activity. For custom activity routing, forward the intent to `Pushctl.handleNotificationOpen(intent)`. SDK-rendered buttons, display customization, and receive analytics depend on the SDK receiving the push before it is posted.

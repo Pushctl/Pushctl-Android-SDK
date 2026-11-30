@@ -39,6 +39,7 @@ data class PushctlNotification @JvmOverloads constructor(
     val androidOptions: PushctlAndroidNotificationOptions = PushctlAndroidNotificationOptions(),
     val buttons: List<PushctlNotificationButton> = emptyList(),
     val isBackgroundMessage: Boolean = false,
+    val customData: Map<String, Any?> = data,
 )
 
 class PushctlAndroidNotificationOptions internal constructor(private val payload: String = "{}") {

@@ -28,7 +28,51 @@ class PushctlPayloadTest {
         assertEquals("01K2DELIVERY", notification.deliveryId)
         assertEquals("Hello", notification.title)
         assertEquals("42", notification.data["account_id"])
+        assertEquals("42", notification.customData["account_id"])
         assertNull(notification.data["_push"])
+    }
+
+    @Test
+    fun `decodes specified custom JSON values without consuming literal strings or display fields`() {
+        val metadata = """{
+            "notification_id":"notification-1","delivery_id":"delivery-1",
+            "data_json_keys":["active","count","properties","missing"],
+            "data_content_overrides":{
+                "title":"Application title","body":false,"image_url":null,"action_url":[1,null]
+            }
+        }""".trimIndent()
+        val wire = mapOf(
+            "_push" to metadata,
+            "title" to "Display title",
+            "body" to "Display body",
+            "image_url" to "https://example.test/order.png",
+            "action_url" to "myapp://inbox",
+            "active" to "false",
+            "count" to "0",
+            "properties" to """{"active":true,"values":[2.5,null,"false"]}""",
+            "missing" to "null",
+            "string" to "false",
+        )
+        val notification = requireNotNull(PushctlPayload.parse(wire))
+
+        assertEquals("Display title", notification.title)
+        assertEquals("false", notification.data["active"])
+        assertEquals(false, notification.customData["active"])
+        assertEquals(0, notification.customData["count"])
+        assertEquals(mapOf("active" to true, "values" to listOf(2.5, null, "false")), notification.customData["properties"])
+        assertTrue(notification.customData.containsKey("missing"))
+        assertNull(notification.customData["missing"])
+        assertEquals("false", notification.customData["string"])
+        assertNull(notification.data["title"])
+        assertEquals("Application title", notification.customData["title"])
+        assertEquals(false, notification.customData["body"])
+        assertTrue(notification.customData.containsKey("image_url"))
+        assertNull(notification.customData["image_url"])
+        assertEquals(listOf(1, null), notification.customData["action_url"])
+        assertEquals(notification, PushctlPayload.decode(PushctlPayload.encode(notification)))
+
+        val intent = Intent().apply { wire.forEach { (key, value) -> putExtra(key, value) } }
+        assertEquals(notification, PushctlPayload.takeFirebaseOpen(intent))
     }
 
     @Test

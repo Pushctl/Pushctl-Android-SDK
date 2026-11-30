@@ -5,6 +5,7 @@ import android.graphics.Color
 import com.google.firebase.messaging.RemoteMessage
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 internal object PushctlPayload {
     fun parse(data: Map<String, String>): PushctlNotification? {
@@ -14,6 +15,13 @@ internal object PushctlPayload {
         val deliveryId = metadata.stringOrNull("delivery_id") ?: return null
         val options = data["_push_options"].jsonObjectOrNull()
         val android = options?.optJSONObject("android")
+        val rawData = data.filterKeys { it !in SDK_KEYS }
+        val encodedKeys = metadata.optJSONArray("data_json_keys").strings().toSet()
+        val customData = rawData.mapValues { (key, value) ->
+            if (key in encodedKeys) {
+                runCatching { JSONTokener(value).nextValue().customValue() }.getOrElse { value }
+            } else value
+        } + metadata.optJSONObject("data_content_overrides")?.customData().orEmpty()
 
         return PushctlNotification(
             notificationId = notificationId,
@@ -22,10 +30,11 @@ internal object PushctlPayload {
             body = (android?.opt("body") as? String) ?: data["body"],
             imageUrl = android?.stringOrNull("image") ?: data["image_url"],
             actionUrl = data["action_url"],
-            data = data.filterKeys { it !in SDK_KEYS },
+            data = rawData,
             androidOptions = PushctlAndroidNotificationOptions(android?.toString() ?: "{}"),
             buttons = parseButtons(android?.optJSONArray("buttons") ?: options?.optJSONArray("buttons")),
             isBackgroundMessage = options?.optBoolean("background") == true,
+            customData = customData,
         )
     }
 
@@ -37,6 +46,7 @@ internal object PushctlPayload {
         .put("image_url", notification.imageUrl)
         .put("action_url", notification.actionUrl)
         .put("data", JSONObject(notification.data))
+        .put("custom_data", notification.customData.takeUnless { it == notification.data }?.let(::JSONObject))
         .put("android", notification.androidOptions.toJson())
         .put("buttons", JSONArray(notification.buttons.map(::encodeButton)))
         .put("background", notification.isBackgroundMessage)
@@ -93,6 +103,9 @@ internal object PushctlPayload {
         val json = value.jsonObjectOrNull() ?: return null
         val notificationId = json.stringOrNull("notification_id") ?: return null
         val deliveryId = json.stringOrNull("delivery_id") ?: return null
+        val data = json.optJSONObject("data")?.let { rawData ->
+            rawData.keys().asSequence().associateWith { key -> rawData.optString(key) }
+        }.orEmpty()
         return PushctlNotification(
             notificationId = notificationId,
             deliveryId = deliveryId,
@@ -100,12 +113,11 @@ internal object PushctlPayload {
             body = json.opt("body") as? String,
             imageUrl = json.stringOrNull("image_url"),
             actionUrl = json.stringOrNull("action_url"),
-            data = json.optJSONObject("data")?.let { data ->
-                data.keys().asSequence().associateWith { key -> data.optString(key) }
-            }.orEmpty(),
+            data = data,
             androidOptions = PushctlAndroidNotificationOptions(json.optJSONObject("android")?.toString() ?: "{}"),
             buttons = parseButtons(json.optJSONArray("buttons")),
             isBackgroundMessage = json.optBoolean("background"),
+            customData = json.optJSONObject("custom_data")?.customData() ?: data,
         )
     }
 
@@ -150,6 +162,16 @@ internal object PushctlPayload {
     private val visibilities = listOf("SECRET", "PRIVATE", "PUBLIC")
 
     private fun duration(milliseconds: Long): String = "${milliseconds / 1000.0}s"
+}
+
+private fun JSONObject.customData(): Map<String, Any?> =
+    keys().asSequence().associateWith { key -> opt(key).customValue() }
+
+private fun Any?.customValue(): Any? = when (this) {
+    null, JSONObject.NULL -> null
+    is JSONObject -> customData()
+    is JSONArray -> (0 until length()).map { index -> opt(index).customValue() }
+    else -> this
 }
 
 internal fun String?.jsonObjectOrNull(): JSONObject? = this?.let { runCatching { JSONObject(it) }.getOrNull() }
