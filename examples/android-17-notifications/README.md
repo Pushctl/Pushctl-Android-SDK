@@ -13,7 +13,7 @@ dependencies {
 }
 ```
 
-Copy the Java file into the Android app and change its package if needed. Register it in your native `Application.onCreate`, before handling incoming messages. Capacitor apps use the same native registration. If the app already has a customizer, call both customizers from its existing registration.
+Copy the Java file into the Android app and change its package if needed. Register it in your native `Application.onCreate`, before handling incoming messages. Capacitor apps use the same native registration. If the app already has a customizer, invoke the adapter's methods from the matching hooks in your customizer.
 
 ```kotlin
 Pushctl.setNotificationCustomizer(Android17NotificationCustomizer(this))
@@ -78,5 +78,11 @@ Use `style.type: "progress"` with `progress.max`, `progress.current`, and option
 ```
 
 Optional `tracker_icon`, `start_icon`, and `end_icon` values refer to bundled drawable or mipmap names. Android 16 can render the segments, points, and explicit colors. Android 17 can also apply semantic styles. Older devices keep the SDK's basic progress bar and normal text. Live Update promotion remains subject to the device's eligibility rules and the user's settings.
+
+## Action appearance and media semantics
+
+On Android 17, set a button's `android.emphasis_hint` to `auto`, `primary`, or `secondary` and `android.style_hint` to `auto`, `text_only`, `icon_and_text`, or `icon_only`. Use `android.semantic_action` values `play`, `pause`, or `stop` for media controls. These options work on SDK-created buttons. Android decides how to present the action and supplies the built-in actions of native call-style notifications.
+
+The action customizer receives the builder after Pushctl has attached the button's pending intent and inline reply. Older devices still show the action and deliver the same callback. [Android notification action builder](https://developer.android.com/reference/android/app/Notification.Action.Builder)
 
 [Android 17 notification features](https://developer.android.com/about/versions/17/features) · [MetricStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.MetricStyle) · [ProgressStyle](https://developer.android.com/reference/androidx/core/app/NotificationCompat.ProgressStyle)

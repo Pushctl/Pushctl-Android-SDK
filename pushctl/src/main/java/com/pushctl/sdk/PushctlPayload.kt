@@ -160,6 +160,12 @@ internal object PushctlPayload {
                     },
                     allowGeneratedReplies = options.booleanOrNull("allow_generated_replies"),
                     contextual = options.booleanOrNull("contextual"),
+                    emphasisHint = PushctlAndroidActionEmphasisHint.entries.firstOrNull {
+                        it.apiValue == options.stringOrNull("emphasis_hint")
+                    },
+                    styleHint = PushctlAndroidActionStyleHint.entries.firstOrNull {
+                        it.apiValue == options.stringOrNull("style_hint")
+                    },
                 )
             },
         )
@@ -185,6 +191,8 @@ internal object PushctlPayload {
                 .put("semantic_action", options.semanticAction?.apiValue)
                 .put("allow_generated_replies", options.allowGeneratedReplies)
                 .put("contextual", options.contextual)
+                .put("emphasis_hint", options.emphasisHint?.apiValue)
+                .put("style_hint", options.styleHint?.apiValue)
         })
 
     private val SDK_KEYS = setOf("_push", "_push_options", "title", "body", "image_url", "action_url")

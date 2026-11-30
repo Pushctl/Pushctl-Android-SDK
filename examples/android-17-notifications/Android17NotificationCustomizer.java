@@ -8,11 +8,15 @@ import android.os.Build;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationCompat.Action;
 import androidx.core.app.NotificationCompat.Metric;
 import androidx.core.app.NotificationCompat.MetricStyle;
 import androidx.core.app.NotificationCompat.ProgressStyle;
 import androidx.core.graphics.drawable.IconCompat;
+import com.pushctl.sdk.PushctlAndroidNotificationActionOptions;
 import com.pushctl.sdk.PushctlNotification;
+import com.pushctl.sdk.PushctlNotificationActionCustomizer;
+import com.pushctl.sdk.PushctlNotificationButton;
 import com.pushctl.sdk.PushctlNotificationCustomizer;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -26,7 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Optional application code. Compile the app with API 37 and AndroidX Core 1.19.1 or later. */
-public final class Android17NotificationCustomizer implements PushctlNotificationCustomizer {
+public final class Android17NotificationCustomizer implements PushctlNotificationCustomizer, PushctlNotificationActionCustomizer {
     private final Context context;
 
     public Android17NotificationCustomizer(Context context) {
@@ -56,6 +60,12 @@ public final class Android17NotificationCustomizer implements PushctlNotificatio
         } catch (JSONException | IllegalArgumentException | DateTimeException invalidPresentation) {
             // Keep the ordinary text and progress already configured by Pushctl.
         }
+    }
+
+    @Override
+    public void customize(PushctlNotification notification, PushctlNotificationButton button, Action.Builder builder) {
+        PushctlAndroidNotificationActionOptions options = button.getAndroidOptions();
+        if (Build.VERSION.SDK_INT >= 37 && options != null) Api37.customizeAction(options, builder);
     }
 
     @TargetApi(36)
@@ -133,6 +143,32 @@ public final class Android17NotificationCustomizer implements PushctlNotificatio
 
     @TargetApi(37)
     private static final class Api37 {
+        static void customizeAction(PushctlAndroidNotificationActionOptions options, Action.Builder builder) {
+            if (options.getSemanticAction() != null) {
+                switch (options.getSemanticAction()) {
+                    case PLAY -> builder.setSemanticAction(Action.SEMANTIC_ACTION_PLAY);
+                    case PAUSE -> builder.setSemanticAction(Action.SEMANTIC_ACTION_PAUSE);
+                    case STOP -> builder.setSemanticAction(Action.SEMANTIC_ACTION_STOP);
+                    default -> { }
+                }
+            }
+            if (options.getEmphasisHint() != null) {
+                builder.setEmphasisHint(switch (options.getEmphasisHint()) {
+                    case AUTO -> Action.EMPHASIS_AUTO;
+                    case PRIMARY -> Action.EMPHASIS_PRIMARY;
+                    case SECONDARY -> Action.EMPHASIS_SECONDARY;
+                });
+            }
+            if (options.getStyleHint() != null) {
+                builder.setStyleHint(switch (options.getStyleHint()) {
+                    case AUTO -> Action.STYLE_AUTO;
+                    case TEXT_ONLY -> Action.STYLE_TEXT_ONLY;
+                    case ICON_AND_TEXT -> Action.STYLE_ICON_AND_TEXT;
+                    case ICON_ONLY -> Action.STYLE_ICON_ONLY;
+                });
+            }
+        }
+
         static MetricStyle metricStyle(JSONObject opts) throws JSONException {
             JSONArray items = opts.getJSONArray("metrics");
             if (items.length() < 1 || items.length() > 3) throw new IllegalArgumentException("MetricStyle requires 1–3 metrics");

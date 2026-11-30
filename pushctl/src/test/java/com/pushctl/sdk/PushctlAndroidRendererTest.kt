@@ -3,6 +3,7 @@ package com.pushctl.sdk
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Bundle
+import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.google.firebase.messaging.RemoteMessage
 import org.junit.Assert.assertEquals
@@ -59,6 +60,55 @@ class PushctlAndroidRendererTest {
         assertEquals(notification, retained)
         assertEquals("choose", result.actionId)
         assertEquals("Tomorrow", result.inputText)
+    }
+
+    @Test
+    fun `action customizer receives Android 17 hints and retains the interaction intent on older devices`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        shadowOf(manager).setNotificationsEnabled(true)
+        val notification = requireNotNull(PushctlPayload.parse(mapOf(
+            "_push" to """{"notification_id":"notification","delivery_id":"media-action"}""",
+            "title" to "Playing",
+            "_push_options" to """{"buttons":[
+                {"id":"pause","text":"Pause","android":{"semantic_action":"pause","emphasis_hint":"primary","style_hint":"icon_only"}}
+            ]}""",
+        )))
+        val renderer = PushctlAndroidRenderer(context)
+        val configuration = PushctlConfiguration("mobile-token")
+        val plain = renderer.prepare(notification, configuration) as PushctlFirebaseNotification.Post
+        val originalAction = plain.notification.actions.single()
+        assertEquals(Notification.Action.SEMANTIC_ACTION_NONE, originalAction.semanticAction)
+
+        var customized = false
+        Pushctl.setNotificationCustomizer(object : PushctlNotificationCustomizer, PushctlNotificationActionCustomizer {
+            override fun customize(notification: PushctlNotification, builder: NotificationCompat.Builder) = Unit
+
+            override fun customize(
+                notification: PushctlNotification,
+                button: PushctlNotificationButton,
+                builder: NotificationCompat.Action.Builder,
+            ) {
+                assertEquals("media-action", notification.deliveryId)
+                assertEquals(PushctlAndroidSemanticAction.PAUSE, button.androidOptions?.semanticAction)
+                assertEquals(PushctlAndroidActionEmphasisHint.PRIMARY, button.androidOptions?.emphasisHint)
+                assertEquals(PushctlAndroidActionStyleHint.ICON_ONLY, button.androidOptions?.styleHint)
+                builder.setAllowGeneratedReplies(false)
+                customized = true
+            }
+        })
+        try {
+            val prepared = renderer.prepare(notification, configuration) as PushctlFirebaseNotification.Post
+            val action = prepared.notification.actions.single()
+            assertTrue(customized)
+            assertEquals(originalAction.actionIntent, action.actionIntent)
+            assertFalse(action.allowGeneratedReplies)
+            val intent = shadowOf(action.actionIntent).savedIntent
+            val retained = PushctlPayload.decode(intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION))
+            assertEquals(notification, retained)
+        } finally {
+            Pushctl.setNotificationCustomizer(null)
+        }
     }
 
     @Test

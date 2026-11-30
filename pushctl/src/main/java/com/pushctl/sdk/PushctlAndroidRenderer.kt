@@ -86,7 +86,7 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         val styles = PushctlNotificationStyles(resources)
         val styleOptions = options.optJSONObject("style")
         val selectedStyle = styles.select(notification, styleOptions, buttonIntents, liveUpdate)
-        val smallIcon = resources.drawableId(options.stringOrNull("icon")) ?: configuration.notificationIcon
+        val smallIcon = resources.drawableId(options.stringOrNull("icon")) ?: configuration.notificationIcon?.takeUnless { it == 0 }
             ?: context.applicationInfo.icon.takeUnless { it == 0 } ?: android.R.drawable.ic_dialog_info
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(smallIcon)
@@ -102,11 +102,15 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         applyAlertSettings(builder, options)
         applyBubble(builder, options)
         if (liveUpdate) applyLiveUpdate(builder, live)
+        val customizer = Pushctl.notificationCustomizer
+        val actionCustomizer = customizer as? PushctlNotificationActionCustomizer
         val styleButtons = if (selectedStyle is NotificationCompat.CallStyle) styles.callButtonIds(styleOptions) else emptySet()
         for (button in notification.buttons) {
-            if (button.id !in styleButtons) builder.addAction(buildButton(button, buttonIntents.getValue(button.id), smallIcon))
+            if (button.id !in styleButtons) {
+                builder.addAction(buildButton(notification, button, buttonIntents.getValue(button.id), smallIcon, actionCustomizer))
+            }
         }
-        Pushctl.notificationCustomizer?.customize(notification, builder)
+        customizer?.customize(notification, builder)
         generation?.let { builder.extras.putString(EXTRA_LIVE_UPDATE_GENERATION, it) }
 
         val result = PushctlFirebaseNotification.Post(tag, id, builder.build())
@@ -211,14 +215,22 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         })
     }
 
-    private fun buildButton(button: PushctlNotificationButton, pendingIntent: PendingIntent, notificationIcon: Int): NotificationCompat.Action {
+    private fun buildButton(
+        notification: PushctlNotification,
+        button: PushctlNotificationButton,
+        pendingIntent: PendingIntent,
+        notificationIcon: Int,
+        customizer: PushctlNotificationActionCustomizer?,
+    ): NotificationCompat.Action {
         val android = button.androidOptions
-        val icon = resources.drawableId(button.icon) ?: if (android?.contextual == true) notificationIcon else 0
+        val needsIcon = android?.contextual == true || android?.styleHint == PushctlAndroidActionStyleHint.ICON_ONLY
+        val icon = resources.drawableId(button.icon) ?: if (needsIcon) notificationIcon else 0
         val builder = NotificationCompat.Action.Builder(icon, button.text, pendingIntent)
             .setShowsUserInterface(button.opensApp)
             .setAuthenticationRequired(button.authenticationRequired)
-        val semanticAction = android?.semanticAction ?: if (button.input != null) PushctlAndroidSemanticAction.REPLY else null
-        semanticAction?.nativeValue?.let(builder::setSemanticAction)
+        val semanticAction = android?.semanticAction?.nativeValue
+            ?: if (button.input != null) NotificationCompat.Action.SEMANTIC_ACTION_REPLY else null
+        semanticAction?.let(builder::setSemanticAction)
         android?.allowGeneratedReplies?.let(builder::setAllowGeneratedReplies)
         android?.contextual?.let(builder::setContextual)
         button.input?.let { input ->
@@ -232,6 +244,7 @@ internal class PushctlAndroidRenderer(private val context: Context) {
                 ?.nativeValue?.let(remoteInput::setEditChoicesBeforeSending)
             builder.addRemoteInput(remoteInput.build())
         }
+        customizer?.customize(notification, button, builder)
         return builder.build()
     }
 

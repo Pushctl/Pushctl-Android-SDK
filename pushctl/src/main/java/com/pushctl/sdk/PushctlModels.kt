@@ -78,9 +78,11 @@ data class PushctlAndroidNotificationActionOptions @JvmOverloads constructor(
     val semanticAction: PushctlAndroidSemanticAction? = null,
     val allowGeneratedReplies: Boolean? = null,
     val contextual: Boolean? = null,
+    val emphasisHint: PushctlAndroidActionEmphasisHint? = null,
+    val styleHint: PushctlAndroidActionStyleHint? = null,
 )
 
-enum class PushctlAndroidSemanticAction(val apiValue: String, internal val nativeValue: Int) {
+enum class PushctlAndroidSemanticAction(val apiValue: String, internal val nativeValue: Int?) {
     NONE("none", NotificationCompat.Action.SEMANTIC_ACTION_NONE),
     REPLY("reply", NotificationCompat.Action.SEMANTIC_ACTION_REPLY),
     MARK_AS_READ("mark_as_read", NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ),
@@ -92,6 +94,22 @@ enum class PushctlAndroidSemanticAction(val apiValue: String, internal val nativ
     THUMBS_UP("thumbs_up", NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP),
     THUMBS_DOWN("thumbs_down", NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_DOWN),
     CALL("call", NotificationCompat.Action.SEMANTIC_ACTION_CALL),
+    PLAY("play", null),
+    PAUSE("pause", null),
+    STOP("stop", null),
+}
+
+enum class PushctlAndroidActionEmphasisHint(val apiValue: String) {
+    AUTO("auto"),
+    PRIMARY("primary"),
+    SECONDARY("secondary"),
+}
+
+enum class PushctlAndroidActionStyleHint(val apiValue: String) {
+    AUTO("auto"),
+    TEXT_ONLY("text_only"),
+    ICON_AND_TEXT("icon_and_text"),
+    ICON_ONLY("icon_only"),
 }
 
 data class PushctlNotificationTextInput @JvmOverloads constructor(
@@ -151,6 +169,15 @@ fun interface PushctlNotificationActionListener {
 
 fun interface PushctlNotificationCustomizer {
     fun customize(notification: PushctlNotification, builder: NotificationCompat.Builder)
+}
+
+/** Implement alongside PushctlNotificationCustomizer to customize SDK-created actions before they are built. */
+fun interface PushctlNotificationActionCustomizer {
+    fun customize(
+        notification: PushctlNotification,
+        button: PushctlNotificationButton,
+        builder: NotificationCompat.Action.Builder,
+    )
 }
 
 /** Operations an app can return from Google's opt-in Firebase v2 mutable notification callback. */
