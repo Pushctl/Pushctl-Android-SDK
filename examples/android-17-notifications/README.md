@@ -30,7 +30,7 @@ The `options.android` object below renders a metric card on Android 17 or later.
   "tag": "order-42",
   "id": 42,
   "channel_id": "orders",
-  "live_update": { "event": "update" },
+  "live_update": { "event": "start" },
   "semantic_text": [
     { "text": "On time", "semantic_style": "safe" },
     { "text": " · 2.5 km away" }

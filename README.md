@@ -101,6 +101,8 @@ Pushctl.setNotificationCustomizer { notification, builder ->
 
 The SDK renderer supports localized Android string resources, small and large icons, images, accent color, badges, tags and IDs, grouping, visibility, expanded layouts, conversations, shortcut-based bubbles, calls, progress, and ongoing updates. Use a stable tag or ID for a Live Update. Eligible Android 16 QPR1 or later devices can promote an ongoing update, and earlier versions show ordinary ongoing progress. The OS controls promotion and conversation eligibility. The native customization hook can add app-specific layouts and intents. It runs while the notification is built, including when a push arrives in the background.
 
+Use `live_update.event` values `start`, `update`, and `end` over the lifetime of a Live Update. Give each activity its own tag or ID to keep messages isolated if delivery is delayed. Pushctl remembers a tray dismissal or an end across app launches and ignores later updates for that tag and ID. When intentionally reusing that identity for a fresh activity, send a new `start`.
+
 The notification model exposes presentation details through `androidOptions`, `buttons`, and `isBackgroundMessage`. `androidOptions.toJson()` returns a copy of the Android presentation object. Android-only fields do not affect the iOS SDK.
 
 For metric cards, semantic text, and segmented progress, see the [Android 17 notification customizer example](examples/android-17-notifications/README.md). Apps opt into the newer AndroidX APIs while keeping the SDK's existing actions and older-device fallback.

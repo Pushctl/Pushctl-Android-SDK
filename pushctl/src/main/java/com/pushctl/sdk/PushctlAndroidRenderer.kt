@@ -19,6 +19,7 @@ import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.ACTION_DISMIS
 import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.ACTION_OPEN
 import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_ACTION
 import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_BUTTON_ID
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_LIVE_UPDATE_GENERATION
 import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_NOTIFICATION
 import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.REPLY_KEY
 import org.json.JSONObject
@@ -28,6 +29,7 @@ import java.util.Locale
 internal class PushctlAndroidRenderer(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
     private val resources = PushctlNotificationResources(context)
+    private val liveUpdates by lazy { PushctlLiveUpdateStore(context) }
 
     fun localize(notification: PushctlNotification): PushctlNotification {
         val options = notification.androidOptions.toJson()
@@ -38,37 +40,46 @@ internal class PushctlAndroidRenderer(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun display(notification: PushctlNotification, configuration: PushctlConfiguration): Boolean {
-        return when (val result = prepare(notification, configuration)) {
-            is PushctlFirebaseNotification.Post -> try {
+    fun display(notification: PushctlNotification, configuration: PushctlConfiguration): Boolean =
+        render(notification, configuration, post = { result ->
+            try {
                 manager.notify(result.tag, result.id, result.notification)
-                true
+                result
             } catch (_: SecurityException) {
-                false
+                PushctlFirebaseNotification.Suppress
             }
-            is PushctlFirebaseNotification.Cancel -> {
-                manager.cancel(result.tag, result.id)
-                false
-            }
-            PushctlFirebaseNotification.Suppress, PushctlFirebaseNotification.Unhandled -> false
-        }
-    }
+        }, cancel = { result ->
+            manager.cancel(result.tag, result.id)
+            result
+        }) is PushctlFirebaseNotification.Post
 
-    fun prepare(notification: PushctlNotification, configuration: PushctlConfiguration): PushctlFirebaseNotification {
+    fun prepare(notification: PushctlNotification, configuration: PushctlConfiguration): PushctlFirebaseNotification =
+        render(notification, configuration, post = { it }, cancel = { it })
+
+    private fun render(
+        notification: PushctlNotification,
+        configuration: PushctlConfiguration,
+        post: (PushctlFirebaseNotification.Post) -> PushctlFirebaseNotification,
+        cancel: (PushctlFirebaseNotification.Cancel) -> PushctlFirebaseNotification,
+    ): PushctlFirebaseNotification {
         val options = notification.androidOptions.toJson()
         val live = options.optJSONObject("live_update")
-        val liveUpdate = options.optBoolean("live_update") || live != null
+        val liveUpdate = options.isLiveUpdate()
         val (tag, id) = identity(notification)
-        if (live?.stringOrNull("event") == "end") {
-            return PushctlFirebaseNotification.Cancel(tag, id)
+        val event = live?.stringOrNull("event")
+        if (event == "end") {
+            return liveUpdates.end(tag, id) { cancel(PushctlFirebaseNotification.Cancel(tag, id)) }
         }
+        val generation = if (liveUpdate) {
+            liveUpdates.begin(tag, id, notification.deliveryId, event == "start") ?: return PushctlFirebaseNotification.Suppress
+        } else null
 
         val channelId = channelId(options, configuration)
         if (!manager.areNotificationsEnabled() || channelIsBlocked(channelId)) return PushctlFirebaseNotification.Suppress
 
         val encoded = PushctlPayload.encode(notification)
         val contentIntent = intent(notification, encoded, ACTION_OPEN, opensApp = true)
-        val deleteIntent = intent(notification, encoded, ACTION_DISMISS, opensApp = false)
+        val deleteIntent = intent(notification, encoded, ACTION_DISMISS, opensApp = false, liveUpdateGeneration = generation)
         val buttonIntents = notification.buttons.associate { button ->
             button.id to intent(notification, encoded, ACTION_BUTTON, button.opensApp, button)
         }
@@ -95,8 +106,11 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             if (button.id !in styleButtons) builder.addAction(buildButton(button, buttonIntents.getValue(button.id)))
         }
         Pushctl.notificationCustomizer?.customize(notification, builder)
+        generation?.let { builder.extras.putString(EXTRA_LIVE_UPDATE_GENERATION, it) }
 
-        return PushctlFirebaseNotification.Post(tag, id, builder.build())
+        val result = PushctlFirebaseNotification.Post(tag, id, builder.build())
+        if (generation == null) return post(result)
+        return liveUpdates.whileActive(tag, id, generation) { post(result) } ?: PushctlFirebaseNotification.Suppress
     }
 
     private fun channelId(options: JSONObject, configuration: PushctlConfiguration): String {
@@ -213,12 +227,14 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         operation: String,
         opensApp: Boolean,
         button: PushctlNotificationButton? = null,
+        liveUpdateGeneration: String? = null,
     ): PendingIntent {
         val target = if (opensApp) PushctlNotificationOpenActivity::class.java else PushctlNotificationActionReceiver::class.java
         val identity = Uri.Builder().scheme("pushctl").authority("notification").appendPath(notification.deliveryId)
             .appendPath(operation).apply { button?.let { appendPath(it.id) } }.build()
         val intent = Intent(context, target).setData(identity).putExtra(EXTRA_ACTION, operation).putExtra(EXTRA_NOTIFICATION, encoded)
         button?.let { intent.putExtra(EXTRA_BUTTON_ID, it.id) }
+        liveUpdateGeneration?.let { intent.putExtra(EXTRA_LIVE_UPDATE_GENERATION, it) }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or when {
             button?.input == null -> PendingIntent.FLAG_IMMUTABLE
             Build.VERSION.SDK_INT >= 31 -> PendingIntent.FLAG_MUTABLE

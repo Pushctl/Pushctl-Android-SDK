@@ -65,6 +65,86 @@ class PushctlAndroidRendererTest {
     }
 
     @Test
+    fun `dismissal suppresses live updates until a fresh explicit start`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        shadowOf(manager).setNotificationsEnabled(true)
+        val config = PushctlConfiguration("mobile-token")
+        val notification = PushctlNotification("shipment", "first", "Processing", null, null, null, emptyMap())
+        fun delivery(deliveryId: String, event: String, id: Int = 0) = notification.copy(
+            deliveryId = deliveryId,
+            androidOptions = PushctlAndroidNotificationOptions(
+                """{"tag":"shipment-42","id":$id,"live_update":{"event":"$event"}}""",
+            ),
+        )
+
+        val start = delivery("start-1", "start")
+        assertTrue(PushctlAndroidRenderer(context).display(start, config))
+        val firstDeleteIntent = shadowOf(manager.activeNotifications.single().notification.deleteIntent).savedIntent
+        assertTrue(PushctlAndroidRenderer(context).display(delivery("update-1", "update"), config))
+        PushctlNotificationActionReceiver().onReceive(context, firstDeleteIntent)
+        assertTrue(manager.activeNotifications.isEmpty())
+
+        assertFalse(PushctlAndroidRenderer(context).display(delivery("update-2", "update"), config))
+        assertFalse(PushctlAndroidRenderer(context).display(start, config))
+        assertEquals(
+            PushctlFirebaseNotification.Suppress,
+            PushctlAndroidRenderer(context).prepare(delivery("update-3", "update"), config),
+        )
+
+        assertTrue(PushctlAndroidRenderer(context).display(delivery("start-2", "start"), config))
+        PushctlNotificationActionReceiver().onReceive(context, firstDeleteIntent)
+        assertEquals(1, manager.activeNotifications.size)
+        assertTrue(PushctlAndroidRenderer(context).display(delivery("update-4", "update"), config))
+        assertTrue(PushctlAndroidRenderer(context).display(delivery("another-update", "update", id = 1), config))
+        assertEquals(2, manager.activeNotifications.size)
+
+        val update = manager.activeNotifications.single { it.id == 0 }
+        val lastDeleteIntent = shadowOf(update.notification.deleteIntent).savedIntent
+        val ordinary = notification.copy(
+            deliveryId = "finished",
+            androidOptions = PushctlAndroidNotificationOptions("""{"tag":"shipment-42","id":0}"""),
+        )
+        assertTrue(PushctlAndroidRenderer(context).display(ordinary, config))
+        PushctlNotificationActionReceiver().onReceive(context, lastDeleteIntent)
+        assertEquals(2, manager.activeNotifications.size)
+        assertFalse(PushctlAndroidRenderer(context).display(delivery("update-5", "update"), config))
+    }
+
+    @Test
+    fun `end suppresses late live updates without blocking ordinary notifications`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        shadowOf(manager).setNotificationsEnabled(true)
+        val config = PushctlConfiguration("mobile-token")
+        val notification = PushctlNotification("delivery", "late-update", "Processing", null, null, null, emptyMap())
+        val end = notification.copy(
+            deliveryId = "end",
+            androidOptions = PushctlAndroidNotificationOptions(
+                """{"tag":"shipment-42","live_update":{"event":"end"}}""",
+            ),
+        )
+        val lateUpdate = notification.copy(
+            androidOptions = PushctlAndroidNotificationOptions("""{"tag":"shipment-42","live_update":true}"""),
+        )
+        val ordinary = notification.copy(
+            deliveryId = "ordinary",
+            androidOptions = PushctlAndroidNotificationOptions("""{"tag":"shipment-42"}"""),
+        )
+        val start = notification.copy(
+            deliveryId = "start",
+            androidOptions = PushctlAndroidNotificationOptions("""{"tag":"shipment-42","live_update":{"event":"start"}}"""),
+        )
+
+        assertFalse(PushctlAndroidRenderer(context).display(end, config))
+        assertFalse(PushctlAndroidRenderer(context).display(lateUpdate, config))
+        assertTrue(PushctlAndroidRenderer(context).display(ordinary, config))
+        assertTrue(PushctlAndroidRenderer(context).display(start, config))
+        assertTrue(PushctlAndroidRenderer(context).display(lateUpdate.copy(deliveryId = "later-activity-update"), config))
+        assertEquals(1, manager.activeNotifications.size)
+    }
+
+    @Test
     fun `buffers multiple cold start interactions for the first listener`() {
         val seen = mutableListOf<String>()
         val listeners = PushctlInteractionListeners<String, MutableList<String>> { listener, event -> listener.add(event) }
