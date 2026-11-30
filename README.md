@@ -10,7 +10,7 @@ The SDK is published to Maven Central. Make sure `google()` and `mavenCentral()`
 
 ```kotlin
 dependencies {
-    implementation("com.pushctl:pushctl-android:0.3.0")
+    implementation("com.pushctl:pushctl-android:0.4.0")
 }
 ```
 
@@ -120,6 +120,6 @@ The host app must apply the Google Services plugin and include its Firebase `goo
 Push a semantic-version tag to publish the package to GitHub Packages and, when its signing and Central Portal secrets are configured, Maven Central. The workflow also creates a GitHub release:
 
 ```shell
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
