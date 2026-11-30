@@ -4,6 +4,7 @@ import android.app.Notification
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import org.json.JSONObject
 
 enum class PushctlPermission(val apiValue: String) {
@@ -70,12 +71,42 @@ data class PushctlNotificationButton @JvmOverloads constructor(
     val opensApp: Boolean = true,
     val input: PushctlNotificationTextInput? = null,
     val authenticationRequired: Boolean = false,
+    val androidOptions: PushctlAndroidNotificationActionOptions? = null,
 )
+
+data class PushctlAndroidNotificationActionOptions @JvmOverloads constructor(
+    val semanticAction: PushctlAndroidSemanticAction? = null,
+    val allowGeneratedReplies: Boolean? = null,
+    val contextual: Boolean? = null,
+)
+
+enum class PushctlAndroidSemanticAction(val apiValue: String, internal val nativeValue: Int) {
+    NONE("none", NotificationCompat.Action.SEMANTIC_ACTION_NONE),
+    REPLY("reply", NotificationCompat.Action.SEMANTIC_ACTION_REPLY),
+    MARK_AS_READ("mark_as_read", NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ),
+    MARK_AS_UNREAD("mark_as_unread", NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_UNREAD),
+    DELETE("delete", NotificationCompat.Action.SEMANTIC_ACTION_DELETE),
+    ARCHIVE("archive", NotificationCompat.Action.SEMANTIC_ACTION_ARCHIVE),
+    MUTE("mute", NotificationCompat.Action.SEMANTIC_ACTION_MUTE),
+    UNMUTE("unmute", NotificationCompat.Action.SEMANTIC_ACTION_UNMUTE),
+    THUMBS_UP("thumbs_up", NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_UP),
+    THUMBS_DOWN("thumbs_down", NotificationCompat.Action.SEMANTIC_ACTION_THUMBS_DOWN),
+    CALL("call", NotificationCompat.Action.SEMANTIC_ACTION_CALL),
+}
 
 data class PushctlNotificationTextInput @JvmOverloads constructor(
     val placeholder: String? = null,
     val buttonText: String? = null,
+    val choices: List<String> = emptyList(),
+    val allowFreeFormInput: Boolean? = null,
+    val editChoicesBeforeSending: PushctlEditChoicesBeforeSending? = null,
 )
+
+enum class PushctlEditChoicesBeforeSending(val apiValue: String, internal val nativeValue: Int) {
+    AUTO("auto", RemoteInput.EDIT_CHOICES_BEFORE_SENDING_AUTO),
+    DISABLED("disabled", RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED),
+    ENABLED("enabled", RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED),
+}
 
 data class PushctlNotificationAction(
     val notification: PushctlNotification,

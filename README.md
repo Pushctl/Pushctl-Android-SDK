@@ -81,6 +81,8 @@ Pushctl.addBackgroundMessageListener { notification ->
 
 For a background action, enqueue longer work from the native callback. For an inline reply, update or dismiss the notification once the app processes the text. `Pushctl.dismissNotification(context, event.notification)` dismisses an SDK-rendered notification using its original ID and tag.
 
+Use the button's `android` object to set `semantic_action`, `allow_generated_replies`, and `contextual`. A contextual action uses the notification's icon if the button has no available icon. For an inline reply, add `input.choices` to offer predefined text and set `input.allow_free_form_input` to `false` for a choice-only reply. Set `input.edit_choices_before_sending` to `auto`, `disabled`, or `enabled`. Editing requires free-form input. The selected or edited text arrives in the same `inputText` field. Android applies these settings where supported by the device, and controls the built-in actions of native call-style notifications.
+
 The SDK automatically tracks `received`, `displayed`, `opened`, `dismissed`, and `actioned` events. Action analytics include the button ID. Reply text is available to the application callback. Events are persisted before sending and retried whenever the SDK starts, registers, or queues another event.
 
 ### Android-only notification options

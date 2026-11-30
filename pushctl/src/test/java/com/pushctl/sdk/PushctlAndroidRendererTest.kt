@@ -2,6 +2,8 @@ package com.pushctl.sdk
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.os.Bundle
+import androidx.core.app.RemoteInput
 import com.google.firebase.messaging.RemoteMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +19,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PushctlAndroidRendererTest {
+    @Test
+    fun `renders configured Android action metadata and returns the selected reply text`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        shadowOf(manager).setNotificationsEnabled(true)
+        val notification = requireNotNull(PushctlPayload.parse(mapOf(
+            "_push" to """{"notification_id":"notification","delivery_id":"choices"}""",
+            "title" to "Choose a delivery option",
+            "_push_options" to """{"buttons":[
+                {"id":"choose","text":"Choose","behavior":"background",
+                 "android":{"semantic_action":"mark_as_read","allow_generated_replies":false,"contextual":true},
+                 "input":{"choices":["Today","Tomorrow"],"allow_free_form_input":false,"edit_choices_before_sending":"disabled"}},
+                {"id":"legacy","text":"Reply","input":{"allow_free_form_input":false,"edit_choices_before_sending":"enabled"}}
+            ]}""",
+        )))
+        val prepared = PushctlAndroidRenderer(context).prepare(notification, PushctlConfiguration("mobile-token"))
+            as PushctlFirebaseNotification.Post
+        val (choiceAction, legacyAction) = prepared.notification.actions
+        val choiceInput = choiceAction.remoteInputs.single()
+        val legacyInput = legacyAction.remoteInputs.single()
+
+        assertEquals(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ, choiceAction.semanticAction)
+        assertFalse(choiceAction.allowGeneratedReplies)
+        assertTrue(choiceAction.isContextual)
+        assertEquals(listOf("Today", "Tomorrow"), choiceInput.choices.toList())
+        assertFalse(choiceInput.allowFreeFormInput)
+        assertEquals(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_DISABLED, choiceInput.editChoicesBeforeSending)
+        assertEquals(Notification.Action.SEMANTIC_ACTION_REPLY, legacyAction.semanticAction)
+        assertTrue(legacyInput.allowFreeFormInput)
+
+        val intent = shadowOf(choiceAction.actionIntent).savedIntent
+        val compatInput = RemoteInput.Builder(choiceInput.resultKey).build()
+        RemoteInput.addResultsToIntent(arrayOf(compatInput), intent, Bundle().apply {
+            putCharSequence(choiceInput.resultKey, "Tomorrow")
+        })
+        val retained = requireNotNull(PushctlPayload.decode(intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION)))
+        val result = requireNotNull(PushctlNotificationActionReceiver.action(intent, retained))
+        assertEquals(notification, retained)
+        assertEquals("choose", result.actionId)
+        assertEquals("Tomorrow", result.inputText)
+    }
+
     @Test
     fun `uses registered channel and replaces visible notification under stable tag and ID`() {
         val context = RuntimeEnvironment.getApplication()

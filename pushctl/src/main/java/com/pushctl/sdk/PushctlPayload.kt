@@ -141,10 +141,27 @@ internal object PushctlPayload {
             icon = button.stringOrNull("icon"),
             url = button.stringOrNull("url"),
             opensApp = button.stringOrNull("behavior") != "background",
-            input = button.optJSONObject("input")?.let {
-                PushctlNotificationTextInput(it.stringOrNull("placeholder"), it.stringOrNull("button_text"))
+            input = button.optJSONObject("input")?.let { input ->
+                PushctlNotificationTextInput(
+                    placeholder = input.stringOrNull("placeholder"),
+                    buttonText = input.stringOrNull("button_text"),
+                    choices = input.optJSONArray("choices").strings(),
+                    allowFreeFormInput = input.booleanOrNull("allow_free_form_input"),
+                    editChoicesBeforeSending = PushctlEditChoicesBeforeSending.entries.firstOrNull {
+                        it.apiValue == input.stringOrNull("edit_choices_before_sending")
+                    },
+                )
             },
             authenticationRequired = button.optBoolean("authentication_required"),
+            androidOptions = button.optJSONObject("android")?.let { options ->
+                PushctlAndroidNotificationActionOptions(
+                    semanticAction = PushctlAndroidSemanticAction.entries.firstOrNull {
+                        it.apiValue == options.stringOrNull("semantic_action")
+                    },
+                    allowGeneratedReplies = options.booleanOrNull("allow_generated_replies"),
+                    contextual = options.booleanOrNull("contextual"),
+                )
+            },
         )
     }.distinctBy { it.id }
 
@@ -155,7 +172,20 @@ internal object PushctlPayload {
         .put("url", button.url)
         .put("behavior", if (button.opensApp) "open" else "background")
         .put("authentication_required", button.authenticationRequired)
-        .put("input", button.input?.let { JSONObject().put("placeholder", it.placeholder).put("button_text", it.buttonText) })
+        .put("input", button.input?.let { input ->
+            JSONObject()
+                .put("placeholder", input.placeholder)
+                .put("button_text", input.buttonText)
+                .put("choices", input.choices.takeIf(List<String>::isNotEmpty)?.let { JSONArray(it) })
+                .put("allow_free_form_input", input.allowFreeFormInput)
+                .put("edit_choices_before_sending", input.editChoicesBeforeSending?.apiValue)
+        })
+        .put("android", button.androidOptions?.let { options ->
+            JSONObject()
+                .put("semantic_action", options.semanticAction?.apiValue)
+                .put("allow_generated_replies", options.allowGeneratedReplies)
+                .put("contextual", options.contextual)
+        })
 
     private val SDK_KEYS = setOf("_push", "_push_options", "title", "body", "image_url", "action_url")
     private val priorities = listOf("PRIORITY_MIN", "PRIORITY_LOW", "PRIORITY_DEFAULT", "PRIORITY_HIGH", "PRIORITY_MAX")
