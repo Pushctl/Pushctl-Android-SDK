@@ -39,17 +39,32 @@ internal class PushctlAndroidRenderer(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun display(notification: PushctlNotification, configuration: PushctlConfiguration): Boolean {
+        return when (val result = prepare(notification, configuration)) {
+            is PushctlFirebaseNotification.Post -> try {
+                manager.notify(result.tag, result.id, result.notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+            is PushctlFirebaseNotification.Cancel -> {
+                manager.cancel(result.tag, result.id)
+                false
+            }
+            PushctlFirebaseNotification.Suppress, PushctlFirebaseNotification.Unhandled -> false
+        }
+    }
+
+    fun prepare(notification: PushctlNotification, configuration: PushctlConfiguration): PushctlFirebaseNotification {
         val options = notification.androidOptions.toJson()
         val live = options.optJSONObject("live_update")
         val liveUpdate = options.optBoolean("live_update") || live != null
         val (tag, id) = identity(notification)
         if (live?.stringOrNull("event") == "end") {
-            manager.cancel(tag, id)
-            return false
+            return PushctlFirebaseNotification.Cancel(tag, id)
         }
 
         val channelId = channelId(options, configuration)
-        if (!manager.areNotificationsEnabled() || channelIsBlocked(channelId)) return false
+        if (!manager.areNotificationsEnabled() || channelIsBlocked(channelId)) return PushctlFirebaseNotification.Suppress
 
         val encoded = PushctlPayload.encode(notification)
         val contentIntent = intent(notification, encoded, ACTION_OPEN, opensApp = true)
@@ -81,12 +96,7 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         }
         Pushctl.notificationCustomizer?.customize(notification, builder)
 
-        return try {
-            manager.notify(tag, id, builder.build())
-            true
-        } catch (_: SecurityException) {
-            false
-        }
+        return PushctlFirebaseNotification.Post(tag, id, builder.build())
     }
 
     private fun channelId(options: JSONObject, configuration: PushctlConfiguration): String {

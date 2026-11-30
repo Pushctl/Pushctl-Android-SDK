@@ -2,6 +2,7 @@ package com.pushctl.sdk
 
 import android.app.Notification
 import android.app.NotificationManager
+import com.google.firebase.messaging.RemoteMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -34,6 +35,11 @@ class PushctlAndroidRendererTest {
         val notification = PushctlNotification("notification-1", "delivery-1", "Queued", "Order 42", null, null,
             emptyMap(), androidOptions = options, buttons = buttons)
 
+        val staged = PushctlAndroidRenderer(context).prepare(notification, config) as PushctlFirebaseNotification.Post
+        assertEquals("order-42", staged.tag)
+        assertEquals(0, staged.id)
+        assertTrue(manager.activeNotifications.isEmpty())
+
         assertTrue(PushctlAndroidRenderer(context).display(notification, config))
         assertTrue(PushctlAndroidRenderer(context).display(notification.copy(deliveryId = "delivery-2", title = "Ready"), config))
 
@@ -52,6 +58,8 @@ class PushctlAndroidRendererTest {
         val end = notification.copy(androidOptions = PushctlAndroidNotificationOptions(
             """{"tag":"order-42","id":0,"live_update":{"event":"end"}}""",
         ))
+        assertEquals(PushctlFirebaseNotification.Cancel("order-42", 0), PushctlAndroidRenderer(context).prepare(end, config))
+        assertEquals(1, manager.activeNotifications.size)
         assertFalse(PushctlAndroidRenderer(context).display(end, config))
         assertTrue(manager.activeNotifications.isEmpty())
     }
@@ -65,5 +73,17 @@ class PushctlAndroidRendererTest {
         assertTrue(listeners.add(seen))
         listeners.emit("next")
         assertEquals(listOf("open", "reply", "next"), seen)
+    }
+
+    @Test
+    fun `leaves untracked Firebase preview messages to the app`() {
+        val service = object : PushctlFirebaseMessagingService() {
+            fun prepare(message: RemoteMessage) = preparePushctlFirebaseNotification(message)
+            fun sync(message: RemoteMessage) = handlePushctlFirebaseBackgroundSync(message)
+        }
+        val message = RemoteMessage.Builder("test-target").addData("kind", "app-specific").build()
+
+        assertEquals(PushctlFirebaseNotification.Unhandled, service.prepare(message))
+        assertFalse(service.sync(message))
     }
 }

@@ -107,6 +107,39 @@ An explicit FCM notification payload can be shown directly by Firebase while the
 
 Use `Pushctl.subscribeToTopic` and `Pushctl.unsubscribeFromTopic` for FCM topic membership. Direct Boot is an opt-in native integration. Follow [Firebase's Direct Boot setup](https://firebase.google.com/docs/cloud-messaging/customize-messages/android-direct-boot), make your application and the Pushctl messaging service Direct Boot aware, and register `Pushctl.setDirectBootMessageListener` from code that can run before unlock. This listener receives the message before credential-protected storage is available. The standard SDK renderer and analytics initialize after unlock.
 
+### Firebase AndroidConfigV2 preview
+
+The normal SDK uses the stable Firebase Messaging dependency and can receive Firebase's legacy-compatible delivery. To own the v2 mutable notification and background sync callbacks, follow [Firebase's preview setup](https://firebase.google.com/docs/cloud-messaging/send/v2-api). Install the preview in the app and explicitly select `com.google.firebase:firebase-messaging:26.1.0-eap01`, which requires Android API 24 or later. Register your service for `com.google.firebase.MESSAGING_EVENT` and remove the default `com.pushctl.sdk.PushctlFirebaseMessagingService` entry using `tools:node="remove"` in the app manifest.
+
+```kotlin
+import com.google.firebase.messaging.NotificationResponse
+import com.google.firebase.messaging.RemoteMessage
+import com.pushctl.sdk.PushctlFirebaseMessagingService
+import com.pushctl.sdk.PushctlFirebaseNotification
+
+class AppMessagingService : PushctlFirebaseMessagingService() {
+    override fun onNotificationReceived(message: RemoteMessage): NotificationResponse {
+        return when (val result = preparePushctlFirebaseNotification(message)) {
+            is PushctlFirebaseNotification.Post -> NotificationResponse.create(result.tag, result.id, result.notification)
+            is PushctlFirebaseNotification.Cancel -> NotificationResponse.createCancel(result.tag, result.id)
+            PushctlFirebaseNotification.Suppress -> NotificationResponse.suppress()
+            // This example uses Pushctl for all mutable v2 messages. Handle other providers here if needed.
+            PushctlFirebaseNotification.Unhandled -> NotificationResponse.suppress()
+        }
+    }
+
+    override fun onBackgroundSyncReceived(message: RemoteMessage) {
+        if (!handlePushctlFirebaseBackgroundSync(message)) handleOtherBackgroundMessage(message)
+    }
+
+    private fun handleOtherBackgroundMessage(message: RemoteMessage) {
+        // Route your app's other background payloads here.
+    }
+}
+```
+
+The adapter prepares an Android notification for Firebase, including SDK buttons and tracking intents. Firebase owns the post or cancellation in these callbacks. The adapter records a receipt when it processes a tracked message, and button or open analytics can follow from the user's interaction. A prepared result does not confirm that Firebase displayed it. Direct FCM sends without Pushctl metadata use the app's `Unhandled` path. Use standard Firebase preview fallback with those sends when a client-side mutation is unnecessary.
+
 For self-hosting or local development, pass your API root as the third argument:
 
 ```kotlin

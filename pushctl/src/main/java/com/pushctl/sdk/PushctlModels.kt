@@ -1,5 +1,6 @@
 package com.pushctl.sdk
 
+import android.app.Notification
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -118,6 +119,14 @@ fun interface PushctlNotificationActionListener {
 
 fun interface PushctlNotificationCustomizer {
     fun customize(notification: PushctlNotification, builder: NotificationCompat.Builder)
+}
+
+/** Operations an app can return from Google's opt-in Firebase v2 mutable notification callback. */
+sealed interface PushctlFirebaseNotification {
+    data class Post(val tag: String?, val id: Int, val notification: Notification) : PushctlFirebaseNotification
+    data class Cancel(val tag: String?, val id: Int) : PushctlFirebaseNotification
+    data object Suppress : PushctlFirebaseNotification
+    data object Unhandled : PushctlFirebaseNotification
 }
 
 fun interface PushctlOperationCallback {
