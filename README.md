@@ -103,6 +103,8 @@ The SDK renderer supports localized Android string resources, small and large ic
 
 The notification model exposes presentation details through `androidOptions`, `buttons`, and `isBackgroundMessage`. `androidOptions.toJson()` returns a copy of the Android presentation object. Android-only fields do not affect the iOS SDK.
 
+For metric cards, semantic text, and segmented progress, see the [Android 17 notification customizer example](examples/android-17-notifications/README.md). Apps opt into the newer AndroidX APIs while keeping the SDK's existing actions and older-device fallback.
+
 An explicit FCM notification payload can be shown directly by Firebase while the app is in the background. Pushctl can consume its tracking data when the resulting intent reaches your activity. For custom activity routing, forward the intent to `Pushctl.handleNotificationOpen(intent)`. SDK-rendered buttons, display customization, and receive analytics depend on the SDK receiving the push before it is posted.
 
 Use `Pushctl.subscribeToTopic` and `Pushctl.unsubscribeFromTopic` for FCM topic membership. Direct Boot is an opt-in native integration. Follow [Firebase's Direct Boot setup](https://firebase.google.com/docs/cloud-messaging/customize-messages/android-direct-boot), make your application and the Pushctl messaging service Direct Boot aware, and register `Pushctl.setDirectBootMessageListener` from code that can run before unlock. This listener receives the message before credential-protected storage is available. The standard SDK renderer and analytics initialize after unlock.
