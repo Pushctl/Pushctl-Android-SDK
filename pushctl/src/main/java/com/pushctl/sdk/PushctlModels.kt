@@ -1,6 +1,7 @@
 package com.pushctl.sdk
 
 import android.app.Notification
+import android.app.NotificationChannel
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -146,6 +147,11 @@ data class PushctlNotificationChannel @JvmOverloads constructor(
     val silent: Boolean = false,
     val groupId: String? = null,
 )
+
+/** Customize a channel after Pushctl applies its defaults and before Android registers the channel. */
+fun interface PushctlNotificationChannelCustomizer {
+    fun customize(channel: NotificationChannel)
+}
 
 data class PushctlSubscriptionState(
     val installationId: String,

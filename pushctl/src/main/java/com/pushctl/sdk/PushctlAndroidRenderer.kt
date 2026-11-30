@@ -132,8 +132,12 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         return configuration.notificationChannelId
     }
 
-    private fun channelIsBlocked(id: String): Boolean = Build.VERSION.SDK_INT >= 26 &&
-        manager.getNotificationChannel(id)?.importance == NotificationManager.IMPORTANCE_NONE
+    private fun channelIsBlocked(id: String): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        val channel = manager.getNotificationChannel(id) ?: return false
+        return channel.importance == NotificationManager.IMPORTANCE_NONE ||
+            (Build.VERSION.SDK_INT >= 28 && channel.group?.let(manager::getNotificationChannelGroup)?.isBlocked == true)
+    }
 
     private fun applyAppearance(builder: NotificationCompat.Builder, options: JSONObject, liveUpdate: Boolean) {
         builder.setSubText(options.stringOrNull("subtitle"))

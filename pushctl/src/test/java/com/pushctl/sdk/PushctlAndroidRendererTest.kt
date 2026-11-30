@@ -1,6 +1,7 @@
 package com.pushctl.sdk
 
 import android.app.Notification
+import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -9,6 +10,7 @@ import com.google.firebase.messaging.RemoteMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +22,70 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PushctlAndroidRendererTest {
+    @Test
+    fun `customizes channel defaults before registering with Android`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        val options = PushctlNotificationChannel("custom", "Custom", description = "Default", showBadge = false)
+
+        Pushctl.createNotificationChannel(context, options) { channel ->
+            assertNull(manager.getNotificationChannel("custom"))
+            assertEquals("Default", channel.description)
+            assertFalse(channel.canShowBadge())
+            channel.enableVibration(true)
+            channel.enableLights(true)
+            channel.description = "Customized"
+        }
+
+        val registered = requireNotNull(manager.getNotificationChannel("custom"))
+        assertEquals("Customized", registered.description)
+        assertTrue(registered.shouldVibrate())
+        assertTrue(registered.shouldShowLights())
+        assertFalse(registered.canShowBadge())
+    }
+
+    @Test
+    fun `registers optional channel group descriptions`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+
+        Pushctl.createNotificationChannelGroup(context, "described", "Described", "Order and shipment alerts")
+        Pushctl.createNotificationChannelGroup(context, "legacy", "Legacy")
+
+        assertEquals("Order and shipment alerts", requireNotNull(manager.getNotificationChannelGroup("described")).description)
+        assertNull(requireNotNull(manager.getNotificationChannelGroup("legacy")).description)
+    }
+
+    @Test
+    fun `suppresses notifications for channels in a blocked group`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        shadowOf(manager).setNotificationsEnabled(true)
+        val blockedGroup = NotificationChannelGroup("blocked", "Blocked")
+        // Simulate the system-owned group setting in this test.
+        NotificationChannelGroup::class.java.getMethod("setBlocked", Boolean::class.javaPrimitiveType)
+            .invoke(blockedGroup, true)
+        manager.createNotificationChannelGroup(blockedGroup)
+        Pushctl.createNotificationChannelGroup(context, "allowed", "Allowed")
+        Pushctl.createNotificationChannel(context, PushctlNotificationChannel("muted-group", "Muted group", groupId = "blocked"))
+        Pushctl.createNotificationChannel(context, PushctlNotificationChannel("allowed-group", "Allowed group", groupId = "allowed"))
+        val blocked = PushctlNotification("notification", "delivery", "Order ready", null, null, null, emptyMap(),
+            androidOptions = PushctlAndroidNotificationOptions("""{"channel_id":"muted-group"}"""))
+        val allowed = blocked.copy(
+            androidOptions = PushctlAndroidNotificationOptions("""{"channel_id":"allowed-group"}"""),
+        )
+        val renderer = PushctlAndroidRenderer(context)
+        val configuration = PushctlConfiguration("mobile-token")
+
+        assertTrue(requireNotNull(manager.getNotificationChannelGroup("blocked")).isBlocked)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, requireNotNull(manager.getNotificationChannel("muted-group")).importance)
+        assertEquals(PushctlFirebaseNotification.Suppress, renderer.prepare(blocked, configuration))
+        assertFalse(renderer.display(blocked, configuration))
+        assertTrue(manager.activeNotifications.isEmpty())
+        assertTrue(renderer.display(allowed, configuration))
+        assertEquals("allowed-group", manager.activeNotifications.single().notification.channelId)
+    }
+
     @Test
     fun `renders configured Android action metadata and returns the selected reply text`() {
         val context = RuntimeEnvironment.getApplication()

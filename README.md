@@ -90,16 +90,22 @@ The SDK automatically tracks `received`, `displayed`, `opened`, `dismissed`, and
 Register channels before sending a notification that selects one by ID. On Android 8.0 or later, the channel and the user's settings control sound, vibration, lights, and notification importance. Older versions support per-notification sound, vibration, lights, and display priority.
 
 ```kotlin
+Pushctl.createNotificationChannelGroup(this, "commerce", "Commerce", "Order and shipment alerts")
 Pushctl.createNotificationChannel(this, PushctlNotificationChannel(
     id = "orders",
     name = "Orders",
     importance = NotificationManager.IMPORTANCE_DEFAULT,
-))
+    groupId = "commerce",
+)) { channel ->
+    channel.enableVibration(true)
+}
 
 Pushctl.setNotificationCustomizer { notification, builder ->
     if (notification.data["kind"] == "quiet_order_update") builder.setOnlyAlertOnce(true)
 }
 ```
+
+The channel customizer runs on Android 8.0 and later after Pushctl applies its defaults and before registration. It receives the native `NotificationChannel`. Check the Android version before using newer methods, such as conversation binding on Android 11 or vibration effects on Android 15. Android preserves applicable existing channel behavior and user settings when you register the same ID again. Group descriptions appear on Android 9 and later. [Android channel registration](https://developer.android.com/develop/ui/views/notifications/channels)
 
 The SDK renderer supports localized Android string resources, small and large icons, images, accent color, badges, tags and IDs, grouping, visibility, expanded layouts, conversations, shortcut-based bubbles, calls, progress, and ongoing updates. Use a stable tag or ID for a Live Update. Eligible Android 16 QPR1 or later devices can promote an ongoing update, and earlier versions show ordinary ongoing progress. The OS controls promotion and conversation eligibility. The native customization hook can add app-specific layouts and intents. It runs while the notification is built, including when a push arrives in the background.
 

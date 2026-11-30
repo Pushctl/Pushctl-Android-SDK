@@ -234,8 +234,16 @@ object Pushctl {
     }
 
     @JvmStatic
+    fun createNotificationChannel(context: Context, options: PushctlNotificationChannel) =
+        createNotificationChannel(context, options, null)
+
+    @JvmStatic
     @SuppressLint("WrongConstant")
-    fun createNotificationChannel(context: Context, options: PushctlNotificationChannel) {
+    fun createNotificationChannel(
+        context: Context,
+        options: PushctlNotificationChannel,
+        customizer: PushctlNotificationChannelCustomizer?,
+    ) {
         if (Build.VERSION.SDK_INT < 26) return
         require(options.importance in NotificationManager.IMPORTANCE_NONE..NotificationManager.IMPORTANCE_HIGH) {
             "Notification channel importance must be between IMPORTANCE_NONE and IMPORTANCE_HIGH."
@@ -255,13 +263,20 @@ object Pushctl {
                 setSound(options.sound.takeUnless { options.silent }, attributes)
             }
         }
+        customizer?.customize(channel)
         manager.createNotificationChannel(channel)
     }
 
     @JvmStatic
-    fun createNotificationChannelGroup(context: Context, id: String, name: String) {
+    fun createNotificationChannelGroup(context: Context, id: String, name: String) =
+        createNotificationChannelGroup(context, id, name, null)
+
+    @JvmStatic
+    fun createNotificationChannelGroup(context: Context, id: String, name: String, description: String?) {
         if (Build.VERSION.SDK_INT < 26) return
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannelGroup(NotificationChannelGroup(id, name))
+        val group = NotificationChannelGroup(id, name)
+        if (Build.VERSION.SDK_INT >= 28) group.description = description
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannelGroup(group)
     }
 
     @JvmStatic
