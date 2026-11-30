@@ -73,6 +73,7 @@ internal class PushctlStore(context: Context) {
             .putString(API_URL, configuration.apiUrl.trimEnd('/'))
             .putString(CHANNEL_ID, configuration.notificationChannelId)
             .putString(CHANNEL_NAME, configuration.notificationChannelName)
+            .putInt(NOTIFICATION_ICON, configuration.notificationIcon ?: 0)
             .apply()
     }
 
@@ -83,6 +84,7 @@ internal class PushctlStore(context: Context) {
             apiUrl = preferences.getString(API_URL, null) ?: return null,
             notificationChannelId = preferences.getString(CHANNEL_ID, "pushctl_default") ?: "pushctl_default",
             notificationChannelName = preferences.getString(CHANNEL_NAME, "Notifications") ?: "Notifications",
+            notificationIcon = preferences.getInt(NOTIFICATION_ICON, 0).takeIf { it != 0 },
         )
     }
 
@@ -98,5 +100,6 @@ internal class PushctlStore(context: Context) {
         const val API_URL = "api_url"
         const val CHANNEL_ID = "channel_id"
         const val CHANNEL_NAME = "channel_name"
+        const val NOTIFICATION_ICON = "notification_icon"
     }
 }

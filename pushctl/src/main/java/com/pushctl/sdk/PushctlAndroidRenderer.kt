@@ -1,0 +1,276 @@
+package com.pushctl.sdk
+
+import android.annotation.SuppressLint
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import androidx.core.graphics.toColorInt
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.ACTION_BUTTON
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.ACTION_DISMISS
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.ACTION_OPEN
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_ACTION
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_BUTTON_ID
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.EXTRA_NOTIFICATION
+import com.pushctl.sdk.PushctlNotificationActionReceiver.Companion.REPLY_KEY
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+internal class PushctlAndroidRenderer(private val context: Context) {
+    private val manager = NotificationManagerCompat.from(context)
+    private val resources = PushctlNotificationResources(context)
+
+    fun localize(notification: PushctlNotification): PushctlNotification {
+        val options = notification.androidOptions.toJson()
+        return notification.copy(
+            title = resources.localizedString(options, "title") ?: notification.title,
+            body = resources.localizedString(options, "body") ?: notification.body,
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    fun display(notification: PushctlNotification, configuration: PushctlConfiguration): Boolean {
+        val options = notification.androidOptions.toJson()
+        val live = options.optJSONObject("live_update")
+        val liveUpdate = options.optBoolean("live_update") || live != null
+        val (tag, id) = identity(notification)
+        if (live?.stringOrNull("event") == "end") {
+            manager.cancel(tag, id)
+            return false
+        }
+
+        val channelId = channelId(options, configuration)
+        if (!manager.areNotificationsEnabled() || channelIsBlocked(channelId)) return false
+
+        val encoded = PushctlPayload.encode(notification)
+        val contentIntent = intent(notification, encoded, ACTION_OPEN, opensApp = true)
+        val deleteIntent = intent(notification, encoded, ACTION_DISMISS, opensApp = false)
+        val buttonIntents = notification.buttons.associate { button ->
+            button.id to intent(notification, encoded, ACTION_BUTTON, button.opensApp, button)
+        }
+        val styles = PushctlNotificationStyles(resources)
+        val styleOptions = options.optJSONObject("style")
+        val selectedStyle = styles.select(notification, styleOptions, buttonIntents, liveUpdate)
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(resources.drawableId(options.stringOrNull("icon")) ?: configuration.notificationIcon
+                ?: context.applicationInfo.icon.takeUnless { it == 0 } ?: android.R.drawable.ic_dialog_info)
+            .setContentTitle(notification.title)
+            .setContentText(notification.body)
+            .setAutoCancel(!options.optBoolean("sticky") && !liveUpdate)
+            .setContentIntent(contentIntent)
+            .setDeleteIntent(deleteIntent)
+            .setPriority(PRIORITIES[options.stringOrNull("notification_priority")] ?: NotificationCompat.PRIORITY_HIGH)
+            .setStyle(selectedStyle)
+
+        applyAppearance(builder, options, liveUpdate)
+        applyAlertSettings(builder, options)
+        applyBubble(builder, options)
+        if (liveUpdate) applyLiveUpdate(builder, live)
+        val styleButtons = if (selectedStyle is NotificationCompat.CallStyle) styles.callButtonIds(styleOptions) else emptySet()
+        for (button in notification.buttons) {
+            if (button.id !in styleButtons) builder.addAction(buildButton(button, buttonIntents.getValue(button.id)))
+        }
+        Pushctl.notificationCustomizer?.customize(notification, builder)
+
+        return try {
+            manager.notify(tag, id, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun channelId(options: JSONObject, configuration: PushctlConfiguration): String {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val requested = options.stringOrNull("channel_id")
+            if (requested != null && manager.getNotificationChannel(requested) != null) return requested
+            if (manager.getNotificationChannel(configuration.notificationChannelId) == null) {
+                Pushctl.createNotificationChannel(context, PushctlNotificationChannel(
+                    configuration.notificationChannelId,
+                    configuration.notificationChannelName,
+                ))
+            }
+        }
+        return configuration.notificationChannelId
+    }
+
+    private fun channelIsBlocked(id: String): Boolean = Build.VERSION.SDK_INT >= 26 &&
+        manager.getNotificationChannel(id)?.importance == NotificationManager.IMPORTANCE_NONE
+
+    private fun applyAppearance(builder: NotificationCompat.Builder, options: JSONObject, liveUpdate: Boolean) {
+        builder.setSubText(options.stringOrNull("subtitle"))
+            .setTicker(options.stringOrNull("ticker"))
+            .setGroup(options.stringOrNull("group"))
+            .setGroupSummary(options.optBoolean("group_summary"))
+            .setSortKey(options.stringOrNull("sort_key"))
+            .setCategory(options.stringOrNull("category"))
+            .setLocalOnly(options.optBoolean("local_only"))
+            .setOngoing(options.optBoolean("ongoing", liveUpdate))
+            .setOnlyAlertOnce(options.optBoolean("only_alert_once", liveUpdate))
+            .setSilent(options.optBoolean("silent"))
+            .setShortcutId(options.stringOrNull("shortcut_id"))
+            .setSettingsText(options.stringOrNull("settings_text"))
+        options.stringOrNull("color")?.let(::parseColor)?.let(builder::setColor)
+        options.stringOrNull("large_icon")?.let(resources::bitmap)?.let { builder.setLargeIcon(it) }
+        VISIBILITIES[options.stringOrNull("visibility")]?.let(builder::setVisibility)
+        GROUP_ALERTS[options.stringOrNull("group_alert_behavior")]?.let(builder::setGroupAlertBehavior)
+        BADGE_ICONS[options.stringOrNull("badge_icon_type")]?.let(builder::setBadgeIconType)
+        options.intOrNull("notification_count")?.let(builder::setNumber)
+        options.longOrNull("timeout_after_ms")?.let(builder::setTimeoutAfter)
+        parseTimestamp(options.opt("event_time"))?.let { builder.setWhen(it).setShowWhen(true) }
+        options.booleanOrNull("show_when")?.let(builder::setShowWhen)
+        options.booleanOrNull("uses_chronometer")?.let(builder::setUsesChronometer)
+        if (Build.VERSION.SDK_INT >= 24) {
+            options.booleanOrNull("chronometer_count_down")?.let(builder::setChronometerCountDown)
+        }
+        options.booleanOrNull("colorized")?.let(builder::setColorized)
+        options.booleanOrNull("allow_system_generated_contextual_actions")?.let(builder::setAllowSystemGeneratedContextualActions)
+        options.optJSONObject("progress")?.let { progress ->
+            builder.setProgress(progress.optInt("max"), progress.optInt("current"), progress.optBoolean("indeterminate"))
+        }
+    }
+
+    private fun applyAlertSettings(builder: NotificationCompat.Builder, options: JSONObject) {
+        if (Build.VERSION.SDK_INT >= 26) return
+        val sound = options.stringOrNull("sound")
+        val defaultSound = options.optBoolean("default_sound") || sound == "default"
+        val defaultVibration = options.optBoolean("default_vibrate_timings")
+        val defaultLights = options.optBoolean("default_light_settings")
+        var defaults = 0
+        if (defaultSound) defaults = defaults or NotificationCompat.DEFAULT_SOUND
+        if (defaultVibration) defaults = defaults or NotificationCompat.DEFAULT_VIBRATE
+        if (defaultLights) defaults = defaults or NotificationCompat.DEFAULT_LIGHTS
+        if (defaults != 0) builder.setDefaults(defaults)
+        if (!defaultSound && sound != null) resources.soundUri(sound)?.let(builder::setSound)
+        if (!defaultVibration) {
+            options.optJSONArray("vibrate_timings")?.strings()?.mapNotNull(::parseDuration)?.takeIf { it.isNotEmpty() }
+                ?.let { builder.setVibrate(it.toLongArray()) }
+        }
+        if (!defaultLights) {
+            options.optJSONObject("light_settings")?.let { lights ->
+                val color = lights.optJSONObject("color")?.let(::parseLightColor) ?: return@let
+                val on = parseDuration(lights.stringOrNull("light_on_duration")) ?: return@let
+                val off = parseDuration(lights.stringOrNull("light_off_duration")) ?: return@let
+                builder.setLights(color, on.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), off.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            }
+        }
+    }
+
+    private fun applyBubble(builder: NotificationCompat.Builder, options: JSONObject) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val bubble = options.optJSONObject("bubble") ?: return
+        val shortcutId = bubble.stringOrNull("shortcut_id") ?: options.stringOrNull("shortcut_id") ?: return
+        val metadata = NotificationCompat.BubbleMetadata.Builder(shortcutId)
+            .setDesiredHeight(bubble.optInt("desired_height"))
+            .setAutoExpandBubble(bubble.optBoolean("auto_expand"))
+            .setSuppressNotification(bubble.optBoolean("suppress_notification"))
+            .build()
+        builder.setShortcutId(shortcutId).setBubbleMetadata(metadata)
+    }
+
+    private fun applyLiveUpdate(builder: NotificationCompat.Builder, live: JSONObject?) {
+        if (Build.VERSION.SDK_INT < 36) return
+        // Android 16 reads these extras even when the project uses a pre-36 compile SDK.
+        builder.addExtras(Bundle().apply {
+            putBoolean("android.requestPromotedOngoing", true)
+            live?.stringOrNull("short_critical_text")?.let { putString("android.shortCriticalText", it) }
+        })
+    }
+
+    private fun buildButton(button: PushctlNotificationButton, pendingIntent: PendingIntent): NotificationCompat.Action {
+        val builder = NotificationCompat.Action.Builder(resources.drawableId(button.icon) ?: 0, button.text, pendingIntent)
+            .setShowsUserInterface(button.opensApp)
+            .setAuthenticationRequired(button.authenticationRequired)
+        button.input?.let { input ->
+            builder.setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .addRemoteInput(RemoteInput.Builder(REPLY_KEY).setLabel(input.placeholder ?: input.buttonText ?: button.text).build())
+        }
+        return builder.build()
+    }
+
+    private fun intent(
+        notification: PushctlNotification,
+        encoded: String,
+        operation: String,
+        opensApp: Boolean,
+        button: PushctlNotificationButton? = null,
+    ): PendingIntent {
+        val target = if (opensApp) PushctlNotificationOpenActivity::class.java else PushctlNotificationActionReceiver::class.java
+        val identity = Uri.Builder().scheme("pushctl").authority("notification").appendPath(notification.deliveryId)
+            .appendPath(operation).apply { button?.let { appendPath(it.id) } }.build()
+        val intent = Intent(context, target).setData(identity).putExtra(EXTRA_ACTION, operation).putExtra(EXTRA_NOTIFICATION, encoded)
+        button?.let { intent.putExtra(EXTRA_BUTTON_ID, it.id) }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or when {
+            button?.input == null -> PendingIntent.FLAG_IMMUTABLE
+            Build.VERSION.SDK_INT >= 31 -> PendingIntent.FLAG_MUTABLE
+            else -> 0
+        }
+        return if (opensApp) PendingIntent.getActivity(context, 0, intent, flags) else PendingIntent.getBroadcast(context, 0, intent, flags)
+    }
+
+    companion object {
+        internal fun identity(notification: PushctlNotification): Pair<String?, Int> {
+            val tag = notification.androidOptions.tag
+            val id = notification.androidOptions.id ?: if (tag == null) notification.deliveryId.hashCode() else 0
+            return tag to id
+        }
+
+        private val PRIORITIES = mapOf(
+            "PRIORITY_MIN" to NotificationCompat.PRIORITY_MIN,
+            "PRIORITY_LOW" to NotificationCompat.PRIORITY_LOW,
+            "PRIORITY_DEFAULT" to NotificationCompat.PRIORITY_DEFAULT,
+            "PRIORITY_HIGH" to NotificationCompat.PRIORITY_HIGH,
+            "PRIORITY_MAX" to NotificationCompat.PRIORITY_MAX,
+            "PRIORITY_UNSPECIFIED" to NotificationCompat.PRIORITY_DEFAULT,
+        )
+        private val VISIBILITIES = mapOf(
+            "PRIVATE" to NotificationCompat.VISIBILITY_PRIVATE,
+            "PUBLIC" to NotificationCompat.VISIBILITY_PUBLIC,
+            "SECRET" to NotificationCompat.VISIBILITY_SECRET,
+        )
+        private val GROUP_ALERTS = mapOf(
+            "all" to NotificationCompat.GROUP_ALERT_ALL,
+            "summary" to NotificationCompat.GROUP_ALERT_SUMMARY,
+            "children" to NotificationCompat.GROUP_ALERT_CHILDREN,
+        )
+        private val BADGE_ICONS = mapOf(
+            "none" to NotificationCompat.BADGE_ICON_NONE,
+            "small" to NotificationCompat.BADGE_ICON_SMALL,
+            "large" to NotificationCompat.BADGE_ICON_LARGE,
+        )
+    }
+}
+
+internal fun parseColor(value: String): Int? = runCatching { value.toColorInt() }.getOrNull()
+
+private fun parseLightColor(color: JSONObject): Int {
+    fun component(name: String, fallback: Double = 0.0): Int = (color.optDouble(name, fallback).coerceIn(0.0, 1.0) * 255).toInt()
+    return Color.argb(component("alpha", 1.0), component("red"), component("green"), component("blue"))
+}
+
+private fun parseDuration(value: String?): Long? = value?.takeIf { it.endsWith('s') }?.dropLast(1)
+    ?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }?.let { (it * 1000).toLong() }
+
+internal fun parseTimestamp(value: Any?): Long? = when (value) {
+    is Number -> value.toLong()
+    is String -> RFC3339.matchEntire(value)?.destructured?.let { (time, fraction, zone) ->
+        val millis = fraction.padEnd(3, '0').take(3)
+        val offset = if (zone == "Z") "+0000" else zone.replace(":", "")
+        runCatching {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US).apply { isLenient = false }
+                .parse("$time.$millis$offset")?.time
+        }.getOrNull()
+    }
+    else -> null
+}
+
+private val RFC3339 = Regex("""(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})""")

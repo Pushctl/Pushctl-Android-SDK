@@ -62,7 +62,50 @@ Pushctl.addNotificationClickListener { notification ->
 }
 ```
 
-The SDK automatically tracks `received`, `displayed`, `opened`, and `dismissed` events. Events are assigned idempotency IDs, persisted before sending, and retried whenever the SDK starts, registers, or receives another event.
+### Action buttons and background messages
+
+Register action listeners from `Application.onCreate` so they are available when Android launches the process for a background action. The body tap still uses `addNotificationClickListener`. Each button reports its own `actionId` and can include `inputText` and `actionUrl`. Inline text input requires Android 7.0 or later.
+
+```kotlin
+Pushctl.addNotificationActionListener { event ->
+    when (event.actionId) {
+        "view_order" -> event.actionUrl?.let(router::open)
+        "reply" -> enqueueOrderReply(event.notification.data["order_id"], event.inputText)
+    }
+}
+
+Pushctl.addBackgroundMessageListener { notification ->
+    enqueueSync(notification.data)
+}
+```
+
+For a background action, enqueue longer work from the native callback. For an inline reply, update or dismiss the notification once the app processes the text. `Pushctl.dismissNotification(context, event.notification)` dismisses an SDK-rendered notification using its original ID and tag.
+
+The SDK automatically tracks `received`, `displayed`, `opened`, `dismissed`, and `actioned` events. Action analytics include the button ID. Reply text is available to the application callback. Events are persisted before sending and retried whenever the SDK starts, registers, or queues another event.
+
+### Android-only notification options
+
+Register channels before sending a notification that selects one by ID. On Android 8.0 or later, the channel and the user's settings control sound, vibration, lights, and notification importance. Older versions support per-notification sound, vibration, lights, and display priority.
+
+```kotlin
+Pushctl.createNotificationChannel(this, PushctlNotificationChannel(
+    id = "orders",
+    name = "Orders",
+    importance = NotificationManager.IMPORTANCE_DEFAULT,
+))
+
+Pushctl.setNotificationCustomizer { notification, builder ->
+    if (notification.data["kind"] == "quiet_order_update") builder.setOnlyAlertOnce(true)
+}
+```
+
+The SDK renderer supports localized Android string resources, small and large icons, images, accent color, badges, tags and IDs, grouping, visibility, expanded layouts, conversations, shortcut-based bubbles, calls, progress, and ongoing updates. Use a stable tag or ID for a Live Update. Eligible Android 16 QPR1 or later devices can promote an ongoing update, and earlier versions show ordinary ongoing progress. The OS controls promotion and conversation eligibility. The native customization hook can add app-specific layouts and intents. It runs while the notification is built, including when a push arrives in the background.
+
+The notification model exposes presentation details through `androidOptions`, `buttons`, and `isBackgroundMessage`. `androidOptions.toJson()` returns a copy of the Android presentation object. Android-only fields do not affect the iOS SDK.
+
+An explicit FCM notification payload can be shown directly by Firebase while the app is in the background. Pushctl can consume its tracking data when the resulting intent reaches your activity. For custom activity routing, forward the intent to `Pushctl.handleNotificationOpen(intent)`. SDK-rendered buttons, display customization, and receive analytics depend on the SDK receiving the push before it is posted.
+
+Use `Pushctl.subscribeToTopic` and `Pushctl.unsubscribeFromTopic` for FCM topic membership. Direct Boot is an opt-in native integration. Follow [Firebase's Direct Boot setup](https://firebase.google.com/docs/cloud-messaging/customize-messages/android-direct-boot), make your application and the Pushctl messaging service Direct Boot aware, and register `Pushctl.setDirectBootMessageListener` from code that can run before unlock. This listener receives the message before credential-protected storage is available. The standard SDK renderer and analytics initialize after unlock.
 
 For self-hosting or local development, pass your API root as the third argument:
 

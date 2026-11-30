@@ -2,6 +2,7 @@ package com.pushctl.sdk
 
 import android.content.Context
 import android.os.Build
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -39,17 +40,21 @@ internal class PushctlApiClient(
         }
     }
 
-    fun report(type: PushctlEventType, notification: PushctlNotification) {
-        val eventId = UUID.nameUUIDFromBytes(
-            "${store.installationId}:${notification.deliveryId}:${type.apiValue}".toByteArray(Charsets.UTF_8),
-        ).toString()
+    fun report(type: PushctlEventType, notification: PushctlNotification, actionId: String? = null) {
+        val eventId = if (actionId == null) {
+            UUID.nameUUIDFromBytes("${store.installationId}:${notification.deliveryId}:${type.apiValue}".toByteArray(Charsets.UTF_8))
+        } else {
+            UUID.randomUUID()
+        }
+        val metadata = JSONObject().put("sdk", "android").put("sdk_version", SDK_VERSION)
+        actionId?.let { metadata.put("action_id", it) }
         val event = JSONObject()
-            .put("event_id", eventId)
+            .put("event_id", eventId.toString())
             .put("delivery_id", notification.deliveryId)
             .put("installation_id", store.installationId)
             .put("type", type.apiValue)
             .put("occurred_at", eventDateFormatter().format(Date()))
-            .put("metadata", JSONObject().put("sdk", "android").put("sdk_version", SDK_VERSION))
+            .put("metadata", metadata)
         store.enqueueEvent(event)
         executor.execute { flushEvents() }
     }
@@ -80,6 +85,7 @@ internal class PushctlApiClient(
                 .put("os_version", Build.VERSION.RELEASE)
                 .put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
                 .put("locale", Locale.getDefault().toLanguageTag())
+                .put("capabilities", JSONArray(listOf("notification_options_v1")))
                 .put("timezone", TimeZone.getDefault().id))
     }
 

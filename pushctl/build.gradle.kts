@@ -54,7 +54,7 @@ android {
 dependencies {
     api(platform("com.google.firebase:firebase-bom:34.16.0"))
     api("com.google.firebase:firebase-messaging")
-    implementation("androidx.core:core-ktx:1.16.0")
+    api("androidx.core:core-ktx:1.16.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.15.1")

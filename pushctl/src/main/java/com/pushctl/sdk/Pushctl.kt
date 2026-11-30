@@ -1,13 +1,18 @@
 package com.pushctl.sdk
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.media.AudioAttributes
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -27,13 +32,21 @@ object Pushctl {
     private var client: PushctlApiClient? = null
     private var lifecycleCallbacksRegistered = false
     @Volatile private var startedActivityCount = 0
-    private val clickListeners = CopyOnWriteArraySet<PushctlNotificationListener>()
+    private val clickListeners = PushctlInteractionListeners<PushctlNotification, PushctlNotificationListener> { listener, notification ->
+        listener.onNotification(notification)
+    }
+    private val actionListeners = PushctlInteractionListeners<PushctlNotificationAction, PushctlNotificationActionListener> { listener, action ->
+        listener.onAction(action)
+    }
     private val foregroundListeners = CopyOnWriteArraySet<PushctlNotificationListener>()
+    private val backgroundListeners = CopyOnWriteArraySet<PushctlNotificationListener>()
+    @Volatile private var directBootListener: PushctlNotificationListener? = null
     private val registrationListeners = CopyOnWriteArraySet<PushctlRegistrationListener>()
     private val registrationTimeoutExecutor = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var registrationStatus = PushctlRegistrationStatus.UNREGISTERED
     @Volatile private var lastRegistrationError: Throwable? = null
-    private var pendingClick: PushctlNotification? = null
+    @Volatile internal var notificationCustomizer: PushctlNotificationCustomizer? = null
+        private set
 
     @JvmStatic
     @JvmOverloads
@@ -61,7 +74,7 @@ object Pushctl {
             Log.e(TAG, "Firebase Messaging registration failed", error)
             reportRegistrationFailure(error)
         }
-        sdkStore.pushToken?.let(::setPushIdentifier)
+        sdkStore.pushToken?.let { setPushIdentifier(it, sdkStore.providerIdentifierType) }
         client?.flush()
     }
 
@@ -187,23 +200,85 @@ object Pushctl {
     }
 
     @JvmStatic
-    fun addNotificationClickListener(listener: PushctlNotificationListener): Boolean {
-        val added = clickListeners.add(listener)
-        pendingClick?.let {
-            pendingClick = null
-            listener.onNotification(it)
-        }
-        return added
-    }
+    fun addNotificationClickListener(listener: PushctlNotificationListener): Boolean = clickListeners.add(listener)
 
     @JvmStatic
     fun removeNotificationClickListener(listener: PushctlNotificationListener) = clickListeners.remove(listener)
+
+    @JvmStatic
+    fun addNotificationActionListener(listener: PushctlNotificationActionListener): Boolean = actionListeners.add(listener)
+
+    @JvmStatic
+    fun removeNotificationActionListener(listener: PushctlNotificationActionListener): Boolean = actionListeners.remove(listener)
 
     @JvmStatic
     fun addForegroundNotificationListener(listener: PushctlNotificationListener) = foregroundListeners.add(listener)
 
     @JvmStatic
     fun removeForegroundNotificationListener(listener: PushctlNotificationListener) = foregroundListeners.remove(listener)
+
+    @JvmStatic
+    fun addBackgroundMessageListener(listener: PushctlNotificationListener) = backgroundListeners.add(listener)
+
+    @JvmStatic
+    fun removeBackgroundMessageListener(listener: PushctlNotificationListener) = backgroundListeners.remove(listener)
+
+    @JvmStatic
+    fun setDirectBootMessageListener(listener: PushctlNotificationListener?) {
+        directBootListener = listener
+    }
+
+    @JvmStatic
+    fun setNotificationCustomizer(customizer: PushctlNotificationCustomizer?) {
+        notificationCustomizer = customizer
+    }
+
+    @JvmStatic
+    @SuppressLint("WrongConstant")
+    fun createNotificationChannel(context: Context, options: PushctlNotificationChannel) {
+        if (Build.VERSION.SDK_INT < 26) return
+        require(options.importance in NotificationManager.IMPORTANCE_NONE..NotificationManager.IMPORTANCE_HIGH) {
+            "Notification channel importance must be between IMPORTANCE_NONE and IMPORTANCE_HIGH."
+        }
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val channel = NotificationChannel(options.id, options.name, options.importance).apply {
+            description = options.description
+            setShowBadge(options.showBadge)
+            options.groupId?.let { group = it }
+            if (options.silent) enableVibration(false) else options.vibrationPattern?.let { vibrationPattern = it }
+            options.lightColor?.let {
+                lightColor = it
+                enableLights(true)
+            }
+            if (options.silent || options.sound != null) {
+                val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+                setSound(options.sound.takeUnless { options.silent }, attributes)
+            }
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    @JvmStatic
+    fun createNotificationChannelGroup(context: Context, id: String, name: String) {
+        if (Build.VERSION.SDK_INT < 26) return
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannelGroup(NotificationChannelGroup(id, name))
+    }
+
+    @JvmStatic
+    fun subscribeToTopic(topic: String, callback: PushctlOperationCallback) {
+        FirebaseMessaging.getInstance().subscribeToTopic(topic).addOnCompleteListener { callback.onComplete(it.exception) }
+    }
+
+    @JvmStatic
+    fun unsubscribeFromTopic(topic: String, callback: PushctlOperationCallback) {
+        FirebaseMessaging.getInstance().unsubscribeFromTopic(topic).addOnCompleteListener { callback.onComplete(it.exception) }
+    }
+
+    @JvmStatic
+    fun dismissNotification(context: Context, notification: PushctlNotification) {
+        val (tag, id) = PushctlAndroidRenderer.identity(notification)
+        NotificationManagerCompat.from(context).cancel(tag, id)
+    }
 
     internal fun bootstrap(context: Context): Boolean {
         if (applicationContext != null) return true
@@ -232,20 +307,29 @@ object Pushctl {
         }
     }
 
-    internal fun report(type: PushctlEventType, notification: PushctlNotification) {
-        client?.report(type, notification)
+    internal fun report(type: PushctlEventType, notification: PushctlNotification, actionId: String? = null) {
+        client?.report(type, notification, actionId)
     }
 
     internal fun notifyClick(notification: PushctlNotification) {
-        if (clickListeners.isEmpty()) {
-            pendingClick = notification
-            return
-        }
-        clickListeners.forEach { it.onNotification(notification) }
+        clickListeners.emit(notification)
+    }
+
+    internal fun notifyAction(action: PushctlNotificationAction) {
+        report(PushctlEventType.ACTIONED, action.notification, action.actionId)
+        actionListeners.emit(action)
     }
 
     internal fun notifyForeground(notification: PushctlNotification) {
         foregroundListeners.forEach { it.onNotification(notification) }
+    }
+
+    internal fun notifyBackground(notification: PushctlNotification) {
+        backgroundListeners.forEach { it.onNotification(notification) }
+    }
+
+    internal fun notifyBeforeUnlock(notification: PushctlNotification) {
+        directBootListener?.onNotification(notification)
     }
 
     internal val isForeground: Boolean
@@ -275,10 +359,15 @@ object Pushctl {
 
     @JvmStatic
     fun handleNotificationOpen(intent: Intent?) {
-        if (intent?.getStringExtra(PushctlNotificationActionReceiver.EXTRA_ACTION) != PushctlNotificationActionReceiver.ACTION_OPEN) return
-        val notification = PushctlNotificationActionReceiver.parse(intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION)) ?: return
-        intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_ACTION)
-        intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION)
+        if (intent == null) return
+        val notification = if (intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_ACTION) == PushctlNotificationActionReceiver.ACTION_OPEN) {
+            PushctlPayload.decode(intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION))?.also {
+                intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_ACTION)
+                intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION)
+            }
+        } else {
+            PushctlPayload.takeFirebaseOpen(intent)
+        } ?: return
         report(PushctlEventType.OPENED, notification)
         notifyClick(notification)
     }
