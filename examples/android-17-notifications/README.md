@@ -21,7 +21,7 @@ Pushctl.setNotificationCustomizer(Android17NotificationCustomizer(this))
 
 ## Metric and semantic text options
 
-The `options.android` object below renders a metric card on Android 17 or later. Send a normal `body` so older OS versions and apps without the customizer still show the essential information.
+The `options.android` object below renders a metric card on Android 17 or later. Send a normal `body` so older OS versions and apps without the customizer still show the essential information. For semantic text, Pushctl can derive the fallback body by joining the text fragments when no body is supplied.
 
 ```json
 {
@@ -60,7 +60,7 @@ Send one to three metrics. `critical_metric` is a zero-based index, defaults to 
 
 ## Segmented progress
 
-Use `style.type: "progress"` with `progress.max`, `progress.current`, and optional `progress.indeterminate`. Add positive-length `style.segments` whose lengths sum to `progress.max`. Specify `style.points` with positions from zero to that maximum. Each segment or point can carry `id`, `color`, and `semantic_style`.
+Use `style.type: "progress"` with `progress.max`, `progress.current`, and optional `progress.indeterminate`. Add positive-length `style.segments` whose lengths sum to `progress.max`. Specify `style.points` with positions from 1 through that maximum. Each segment or point can carry `id`, `color`, and `semantic_style`.
 
 ```json
 {

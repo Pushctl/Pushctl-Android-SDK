@@ -112,7 +112,7 @@ public final class Android17NotificationCustomizer implements PushctlNotificatio
             for (int index = 0; index < items.length(); index++) {
                 JSONObject item = items.getJSONObject(index);
                 int position = item.getInt("position");
-                if (position < 0 || position > maximum) throw new IllegalArgumentException("Progress point out of range");
+                if (position < 1 || position > maximum) throw new IllegalArgumentException("Progress point out of range");
                 ProgressStyle.Point point = new ProgressStyle.Point(position);
                 if (item.has("id")) point.setId(item.getInt("id"));
                 if (item.has("color")) point.setColor(Color.parseColor(item.getString("color")));
