@@ -103,6 +103,7 @@ class PushctlPayloadTest {
         assertTrue(notification.isBackgroundMessage)
         assertEquals(listOf("reply"), notification.buttons.map { it.id })
         assertFalse(notification.buttons.single().opensApp)
+        assertEquals(PushctlNotificationButtonBehavior.BACKGROUND, notification.buttons.single().behavior)
         assertEquals("Message", notification.buttons.single().input?.placeholder)
         assertNull(notification.data["_push_options"])
         assertEquals(notification, PushctlPayload.decode(PushctlPayload.encode(notification)))

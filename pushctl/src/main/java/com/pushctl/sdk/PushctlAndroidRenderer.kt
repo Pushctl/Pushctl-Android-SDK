@@ -66,12 +66,12 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         val live = options.optJSONObject("live_update")
         val liveUpdate = options.isLiveUpdate()
         val (tag, id) = identity(notification)
-        val event = live?.stringOrNull("event")
-        if (event == "end") {
+        val event = live?.liveUpdateEvent()
+        if (event == PushctlAndroidLiveUpdateEvent.END) {
             return liveUpdates.end(tag, id) { cancel(PushctlFirebaseNotification.Cancel(tag, id)) }
         }
         val generation = if (liveUpdate) {
-            liveUpdates.begin(tag, id, notification.deliveryId, event == "start") ?: return PushctlFirebaseNotification.Suppress
+            liveUpdates.begin(tag, id, notification.deliveryId, event == PushctlAndroidLiveUpdateEvent.START) ?: return PushctlFirebaseNotification.Suppress
         } else null
 
         val channelId = channelId(options, configuration)
@@ -95,10 +95,10 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             .setAutoCancel(!options.optBoolean("sticky") && !liveUpdate)
             .setContentIntent(contentIntent)
             .setDeleteIntent(deleteIntent)
-            .setPriority(PRIORITIES[options.stringOrNull("notification_priority")] ?: NotificationCompat.PRIORITY_HIGH)
+            .setPriority(notification.androidOptions.notificationPriority?.nativeValue ?: NotificationCompat.PRIORITY_HIGH)
             .setStyle(selectedStyle)
 
-        applyAppearance(builder, options, liveUpdate)
+        applyAppearance(builder, options, notification.androidOptions, liveUpdate)
         applyAlertSettings(builder, options)
         applyBubble(builder, options)
         if (liveUpdate) applyLiveUpdate(builder, live)
@@ -139,7 +139,7 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             (Build.VERSION.SDK_INT >= 28 && channel.group?.let(manager::getNotificationChannelGroup)?.isBlocked == true)
     }
 
-    private fun applyAppearance(builder: NotificationCompat.Builder, options: JSONObject, liveUpdate: Boolean) {
+    private fun applyAppearance(builder: NotificationCompat.Builder, options: JSONObject, presentation: PushctlAndroidNotificationOptions, liveUpdate: Boolean) {
         builder.setSubText(options.stringOrNull("subtitle"))
             .setTicker(options.stringOrNull("ticker"))
             .setGroup(options.stringOrNull("group"))
@@ -154,9 +154,9 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             .setSettingsText(options.stringOrNull("settings_text"))
         options.stringOrNull("color")?.let(::parseColor)?.let(builder::setColor)
         options.stringOrNull("large_icon")?.let(resources::bitmap)?.let { builder.setLargeIcon(it) }
-        VISIBILITIES[options.stringOrNull("visibility")]?.let(builder::setVisibility)
-        GROUP_ALERTS[options.stringOrNull("group_alert_behavior")]?.let(builder::setGroupAlertBehavior)
-        BADGE_ICONS[options.stringOrNull("badge_icon_type")]?.let(builder::setBadgeIconType)
+        presentation.visibility?.nativeValue?.let(builder::setVisibility)
+        presentation.groupAlertBehavior?.nativeValue?.let(builder::setGroupAlertBehavior)
+        presentation.badgeIconType?.nativeValue?.let(builder::setBadgeIconType)
         options.intOrNull("notification_count")?.let(builder::setNumber)
         options.longOrNull("timeout_after_ms")?.let(builder::setTimeoutAfter)
         parseTimestamp(options.opt("event_time"))?.let { builder.setWhen(it).setShowWhen(true) }
@@ -281,29 +281,6 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             return tag to id
         }
 
-        private val PRIORITIES = mapOf(
-            "PRIORITY_MIN" to NotificationCompat.PRIORITY_MIN,
-            "PRIORITY_LOW" to NotificationCompat.PRIORITY_LOW,
-            "PRIORITY_DEFAULT" to NotificationCompat.PRIORITY_DEFAULT,
-            "PRIORITY_HIGH" to NotificationCompat.PRIORITY_HIGH,
-            "PRIORITY_MAX" to NotificationCompat.PRIORITY_MAX,
-            "PRIORITY_UNSPECIFIED" to NotificationCompat.PRIORITY_DEFAULT,
-        )
-        private val VISIBILITIES = mapOf(
-            "PRIVATE" to NotificationCompat.VISIBILITY_PRIVATE,
-            "PUBLIC" to NotificationCompat.VISIBILITY_PUBLIC,
-            "SECRET" to NotificationCompat.VISIBILITY_SECRET,
-        )
-        private val GROUP_ALERTS = mapOf(
-            "all" to NotificationCompat.GROUP_ALERT_ALL,
-            "summary" to NotificationCompat.GROUP_ALERT_SUMMARY,
-            "children" to NotificationCompat.GROUP_ALERT_CHILDREN,
-        )
-        private val BADGE_ICONS = mapOf(
-            "none" to NotificationCompat.BADGE_ICON_NONE,
-            "small" to NotificationCompat.BADGE_ICON_SMALL,
-            "large" to NotificationCompat.BADGE_ICON_LARGE,
-        )
     }
 }
 

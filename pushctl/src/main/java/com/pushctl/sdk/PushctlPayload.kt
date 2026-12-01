@@ -74,8 +74,8 @@ internal object PushctlPayload {
         add("default_sound", firebase.defaultSound)
         add("default_vibrate_timings", firebase.defaultVibrateSettings)
         add("default_light_settings", firebase.defaultLightSettings)
-        add("notification_priority", firebase.notificationPriority?.let { priorities.getOrNull(it + 2) })
-        add("visibility", firebase.visibility?.let { visibilities.getOrNull(it + 1) })
+        add("notification_priority", firebase.notificationPriority?.let { priorities.getOrNull(it + 2)?.apiValue })
+        add("visibility", firebase.visibility?.let { visibilities.getOrNull(it + 1)?.apiValue })
         add("notification_count", firebase.notificationCount)
         add("event_time", firebase.eventTime)
         add("vibrate_timings", firebase.vibrateTimings?.let { times -> JSONArray(times.map(::duration)) })
@@ -140,7 +140,7 @@ internal object PushctlPayload {
             text = button.stringOrNull("text") ?: return@mapNotNull null,
             icon = button.stringOrNull("icon"),
             url = button.stringOrNull("url"),
-            opensApp = button.stringOrNull("behavior") != "background",
+            opensApp = button.stringOrNull("behavior") != PushctlNotificationButtonBehavior.BACKGROUND.apiValue,
             input = button.optJSONObject("input")?.let { input ->
                 PushctlNotificationTextInput(
                     placeholder = input.stringOrNull("placeholder"),
@@ -176,7 +176,7 @@ internal object PushctlPayload {
         .put("text", button.text)
         .put("icon", button.icon)
         .put("url", button.url)
-        .put("behavior", if (button.opensApp) "open" else "background")
+        .put("behavior", button.behavior.apiValue)
         .put("authentication_required", button.authenticationRequired)
         .put("input", button.input?.let { input ->
             JSONObject()
@@ -196,8 +196,18 @@ internal object PushctlPayload {
         })
 
     private val SDK_KEYS = setOf("_push", "_push_options", "title", "body", "image_url", "action_url")
-    private val priorities = listOf("PRIORITY_MIN", "PRIORITY_LOW", "PRIORITY_DEFAULT", "PRIORITY_HIGH", "PRIORITY_MAX")
-    private val visibilities = listOf("SECRET", "PRIVATE", "PUBLIC")
+    private val priorities = listOf(
+        PushctlAndroidNotificationPriority.MIN,
+        PushctlAndroidNotificationPriority.LOW,
+        PushctlAndroidNotificationPriority.DEFAULT,
+        PushctlAndroidNotificationPriority.HIGH,
+        PushctlAndroidNotificationPriority.MAX,
+    )
+    private val visibilities = listOf(
+        PushctlAndroidNotificationVisibility.SECRET,
+        PushctlAndroidNotificationVisibility.PRIVATE,
+        PushctlAndroidNotificationVisibility.PUBLIC,
+    )
 
     private fun duration(milliseconds: Long): String = "${milliseconds / 1000.0}s"
 }

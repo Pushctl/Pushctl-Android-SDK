@@ -45,24 +45,122 @@ data class PushctlNotification @JvmOverloads constructor(
 )
 
 class PushctlAndroidNotificationOptions internal constructor(private val payload: String = "{}") {
+    private val values by lazy { JSONObject(payload) }
+
     fun toJson(): JSONObject = JSONObject(payload)
 
-    val channelId: String? get() = toJson().stringOrNull("channel_id")
-    val tag: String? get() = toJson().stringOrNull("tag")
-    val id: Int? get() = toJson().intOrNull("id")
-    val subtitle: String? get() = toJson().stringOrNull("subtitle")
-    val icon: String? get() = toJson().stringOrNull("icon")
-    val largeIcon: String? get() = toJson().stringOrNull("large_icon")
-    val color: String? get() = toJson().stringOrNull("color")
-    val sound: String? get() = toJson().stringOrNull("sound")
-    val notificationCount: Int? get() = toJson().intOrNull("notification_count")
-    val notificationPriority: String? get() = toJson().stringOrNull("notification_priority")
-    val visibility: String? get() = toJson().stringOrNull("visibility")
+    val channelId: String? get() = values.stringOrNull("channel_id")
+    val tag: String? get() = values.stringOrNull("tag")
+    val id: Int? get() = values.intOrNull("id")
+    val subtitle: String? get() = values.stringOrNull("subtitle")
+    val icon: String? get() = values.stringOrNull("icon")
+    val largeIcon: String? get() = values.stringOrNull("large_icon")
+    val color: String? get() = values.stringOrNull("color")
+    val sound: String? get() = values.stringOrNull("sound")
+    val notificationCount: Int? get() = values.intOrNull("notification_count")
+    val notificationPriority: PushctlAndroidNotificationPriority?
+        get() = values.stringOrNull("notification_priority")?.let { value -> PushctlAndroidNotificationPriority.entries.firstOrNull { it.apiValue == value } }
+    val visibility: PushctlAndroidNotificationVisibility?
+        get() = values.stringOrNull("visibility")?.let { value -> PushctlAndroidNotificationVisibility.entries.firstOrNull { it.apiValue == value } }
+    val category: PushctlAndroidNotificationCategory?
+        get() = values.stringOrNull("category")?.let { value -> PushctlAndroidNotificationCategory.entries.firstOrNull { it.apiValue == value } }
+    val groupAlertBehavior: PushctlAndroidGroupAlertBehavior?
+        get() = values.stringOrNull("group_alert_behavior")?.let { value -> PushctlAndroidGroupAlertBehavior.entries.firstOrNull { it.apiValue == value } }
+    val badgeIconType: PushctlAndroidBadgeIconType?
+        get() = values.stringOrNull("badge_icon_type")?.let { value -> PushctlAndroidBadgeIconType.entries.firstOrNull { it.apiValue == value } }
+    val styleType: PushctlAndroidNotificationStyle?
+        get() = values.optJSONObject("style")?.notificationStyle()
+    val callKind: PushctlAndroidCallKind?
+        get() = values.optJSONObject("style")?.callKind()
+    val liveUpdateEvent: PushctlAndroidLiveUpdateEvent?
+        get() = values.optJSONObject("live_update")?.liveUpdateEvent()
 
     override fun equals(other: Any?): Boolean = other is PushctlAndroidNotificationOptions && payload == other.payload
 
     override fun hashCode(): Int = payload.hashCode()
 }
+
+enum class PushctlAndroidNotificationPriority(val apiValue: String, internal val nativeValue: Int) {
+    UNSPECIFIED("PRIORITY_UNSPECIFIED", NotificationCompat.PRIORITY_DEFAULT),
+    MIN("PRIORITY_MIN", NotificationCompat.PRIORITY_MIN),
+    LOW("PRIORITY_LOW", NotificationCompat.PRIORITY_LOW),
+    DEFAULT("PRIORITY_DEFAULT", NotificationCompat.PRIORITY_DEFAULT),
+    HIGH("PRIORITY_HIGH", NotificationCompat.PRIORITY_HIGH),
+    MAX("PRIORITY_MAX", NotificationCompat.PRIORITY_MAX),
+}
+
+enum class PushctlAndroidNotificationVisibility(val apiValue: String, internal val nativeValue: Int?) {
+    UNSPECIFIED("VISIBILITY_UNSPECIFIED", null),
+    PRIVATE("PRIVATE", NotificationCompat.VISIBILITY_PRIVATE),
+    PUBLIC("PUBLIC", NotificationCompat.VISIBILITY_PUBLIC),
+    SECRET("SECRET", NotificationCompat.VISIBILITY_SECRET),
+}
+
+enum class PushctlAndroidGroupAlertBehavior(val apiValue: String, internal val nativeValue: Int) {
+    ALL("all", NotificationCompat.GROUP_ALERT_ALL),
+    SUMMARY("summary", NotificationCompat.GROUP_ALERT_SUMMARY),
+    CHILDREN("children", NotificationCompat.GROUP_ALERT_CHILDREN),
+}
+
+enum class PushctlAndroidBadgeIconType(val apiValue: String, internal val nativeValue: Int) {
+    NONE("none", NotificationCompat.BADGE_ICON_NONE),
+    SMALL("small", NotificationCompat.BADGE_ICON_SMALL),
+    LARGE("large", NotificationCompat.BADGE_ICON_LARGE),
+}
+
+enum class PushctlAndroidNotificationCategory(val apiValue: String) {
+    ALARM("alarm"),
+    CALL("call"),
+    EMAIL("email"),
+    ERROR("err"),
+    EVENT("event"),
+    LOCATION_SHARING("location_sharing"),
+    MESSAGE("msg"),
+    MISSED_CALL("missed_call"),
+    NAVIGATION("navigation"),
+    PROGRESS("progress"),
+    PROMO("promo"),
+    RECOMMENDATION("recommendation"),
+    REMINDER("reminder"),
+    SERVICE("service"),
+    SOCIAL("social"),
+    STATUS("status"),
+    STOPWATCH("stopwatch"),
+    TRANSPORT("transport"),
+    VOICEMAIL("voicemail"),
+    WORKOUT("workout"),
+}
+
+enum class PushctlAndroidNotificationStyle(val apiValue: String) {
+    BIG_TEXT("big_text"),
+    BIG_PICTURE("big_picture"),
+    INBOX("inbox"),
+    MESSAGING("messaging"),
+    CALL("call"),
+    PROGRESS("progress"),
+    METRIC("metric"),
+}
+
+enum class PushctlAndroidCallKind(val apiValue: String) {
+    INCOMING("incoming"),
+    ONGOING("ongoing"),
+    SCREENING("screening"),
+}
+
+enum class PushctlAndroidLiveUpdateEvent(val apiValue: String) {
+    START("start"),
+    UPDATE("update"),
+    END("end"),
+}
+
+internal fun JSONObject.notificationStyle(): PushctlAndroidNotificationStyle? =
+    stringOrNull("type")?.let { value -> PushctlAndroidNotificationStyle.entries.firstOrNull { it.apiValue == value } }
+
+internal fun JSONObject.callKind(): PushctlAndroidCallKind? =
+    stringOrNull("kind")?.let { value -> PushctlAndroidCallKind.entries.firstOrNull { it.apiValue == value } }
+
+internal fun JSONObject.liveUpdateEvent(): PushctlAndroidLiveUpdateEvent? =
+    stringOrNull("event")?.let { value -> PushctlAndroidLiveUpdateEvent.entries.firstOrNull { it.apiValue == value } }
 
 data class PushctlNotificationButton @JvmOverloads constructor(
     val id: String,
@@ -73,7 +171,15 @@ data class PushctlNotificationButton @JvmOverloads constructor(
     val input: PushctlNotificationTextInput? = null,
     val authenticationRequired: Boolean = false,
     val androidOptions: PushctlAndroidNotificationActionOptions? = null,
-)
+) {
+    val behavior: PushctlNotificationButtonBehavior
+        get() = if (opensApp) PushctlNotificationButtonBehavior.OPEN else PushctlNotificationButtonBehavior.BACKGROUND
+}
+
+enum class PushctlNotificationButtonBehavior(val apiValue: String) {
+    OPEN("open"),
+    BACKGROUND("background"),
+}
 
 data class PushctlAndroidNotificationActionOptions @JvmOverloads constructor(
     val semanticAction: PushctlAndroidSemanticAction? = null,

@@ -23,6 +23,31 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class PushctlAndroidRendererTest {
     @Test
+    fun `exposes documented presentation enums and preserves unfamiliar wire values`() {
+        val options = PushctlAndroidNotificationOptions("""{
+            "notification_priority":"PRIORITY_HIGH",
+            "visibility":"PRIVATE",
+            "category":"msg",
+            "group_alert_behavior":"summary",
+            "badge_icon_type":"small",
+            "style":{"type":"call","kind":"incoming"},
+            "live_update":{"event":"start"}
+        }""")
+        val futureOptions = PushctlAndroidNotificationOptions("""{"style":{"type":"future_style"}}""")
+
+        assertEquals(PushctlAndroidNotificationPriority.HIGH, options.notificationPriority)
+        assertEquals(PushctlAndroidNotificationVisibility.PRIVATE, options.visibility)
+        assertEquals(PushctlAndroidNotificationCategory.MESSAGE, options.category)
+        assertEquals(PushctlAndroidGroupAlertBehavior.SUMMARY, options.groupAlertBehavior)
+        assertEquals(PushctlAndroidBadgeIconType.SMALL, options.badgeIconType)
+        assertEquals(PushctlAndroidNotificationStyle.CALL, options.styleType)
+        assertEquals(PushctlAndroidCallKind.INCOMING, options.callKind)
+        assertEquals(PushctlAndroidLiveUpdateEvent.START, options.liveUpdateEvent)
+        assertNull(futureOptions.styleType)
+        assertEquals("future_style", futureOptions.toJson().getJSONObject("style").getString("type"))
+    }
+
+    @Test
     fun `customizes channel defaults before registering with Android`() {
         val context = RuntimeEnvironment.getApplication()
         val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))

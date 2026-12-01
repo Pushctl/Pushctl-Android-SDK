@@ -13,20 +13,20 @@ internal class PushctlNotificationStyles(private val resources: PushctlNotificat
         buttonIntents: Map<String, PendingIntent>,
         liveUpdate: Boolean,
     ): NotificationCompat.Style? {
-        val type = options?.stringOrNull("type")
+        val type = options?.notificationStyle()
         return when {
-            type == "progress" || type == null && liveUpdate -> null
-            type == "inbox" -> inbox(options)
-            type == "messaging" -> messaging(options) ?: bigText(notification, options)
-            type == "call" -> call(options, buttonIntents) ?: bigText(notification, options)
-            type == "big_text" -> bigText(notification, options)
+            type == PushctlAndroidNotificationStyle.PROGRESS || options?.stringOrNull("type") == null && liveUpdate -> null
+            type == PushctlAndroidNotificationStyle.INBOX -> inbox(requireNotNull(options))
+            type == PushctlAndroidNotificationStyle.MESSAGING -> messaging(requireNotNull(options)) ?: bigText(notification, options)
+            type == PushctlAndroidNotificationStyle.CALL -> call(requireNotNull(options), buttonIntents) ?: bigText(notification, options)
+            type == PushctlAndroidNotificationStyle.BIG_TEXT -> bigText(notification, options)
             else -> bigPicture(notification, options) ?: bigText(notification, options)
         }
     }
 
-    fun callButtonIds(options: JSONObject?): Set<String> = when (options?.stringOrNull("kind")) {
-        "ongoing" -> setOfNotNull(options.stringOrNull("hang_up_action"))
-        "screening" -> setOfNotNull(options.stringOrNull("hang_up_action"), options.stringOrNull("answer_action"))
+    fun callButtonIds(options: JSONObject?): Set<String> = when (options?.callKind()) {
+        PushctlAndroidCallKind.ONGOING -> setOfNotNull(options?.stringOrNull("hang_up_action"))
+        PushctlAndroidCallKind.SCREENING -> setOfNotNull(options?.stringOrNull("hang_up_action"), options?.stringOrNull("answer_action"))
         else -> setOfNotNull(options?.stringOrNull("decline_action"), options?.stringOrNull("answer_action"))
     }
 
@@ -68,9 +68,9 @@ internal class PushctlNotificationStyles(private val resources: PushctlNotificat
         val answer = buttons[options.stringOrNull("answer_action")]
         val decline = buttons[options.stringOrNull("decline_action")]
         val hangUp = buttons[options.stringOrNull("hang_up_action")]
-        val style = when (options.stringOrNull("kind")) {
-            "ongoing" -> NotificationCompat.CallStyle.forOngoingCall(caller, hangUp ?: return null)
-            "screening" -> NotificationCompat.CallStyle.forScreeningCall(caller, hangUp ?: return null, answer ?: return null)
+        val style = when (options.callKind()) {
+            PushctlAndroidCallKind.ONGOING -> NotificationCompat.CallStyle.forOngoingCall(caller, hangUp ?: return null)
+            PushctlAndroidCallKind.SCREENING -> NotificationCompat.CallStyle.forScreeningCall(caller, hangUp ?: return null, answer ?: return null)
             else -> NotificationCompat.CallStyle.forIncomingCall(caller, decline ?: return null, answer ?: return null)
         }
         return style.setIsVideo(options.optBoolean("is_video"))

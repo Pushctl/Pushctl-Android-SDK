@@ -66,6 +66,8 @@ Pushctl.addNotificationClickListener { notification ->
 
 Register action listeners from `Application.onCreate` so they are available when Android launches the process for a background action. The body tap still uses `addNotificationClickListener`. Each button reports its own `actionId` and can include `inputText` and `actionUrl`. Inline text input requires Android 7.0 or later.
 
+Use `notification.buttons` to inspect the button definitions. Each button's `behavior` is a `PushctlNotificationButtonBehavior` value.
+
 ```kotlin
 Pushctl.addNotificationActionListener { event ->
     when (event.actionId) {
@@ -111,7 +113,7 @@ The SDK renderer supports localized Android string resources, small and large ic
 
 Use `live_update.event` values `start`, `update`, and `end` over the lifetime of a Live Update. Give each activity its own tag or ID to keep messages isolated if delivery is delayed. Pushctl remembers a tray dismissal or an end across app launches and ignores later updates for that tag and ID. When intentionally reusing that identity for a fresh activity, send a new `start`.
 
-The notification model exposes presentation details through `androidOptions`, `buttons`, and `isBackgroundMessage`. `androidOptions.toJson()` returns a copy of the Android presentation object. Android-only fields do not affect the iOS SDK.
+The notification model exposes presentation details through `androidOptions`, `buttons`, and `isBackgroundMessage`. Use the enum properties on `androidOptions` to inspect priority, visibility, category, group alert behavior, badge icon type, style, call kind, and Live Update event. Omitted or unrecognized values return `null`. `androidOptions.toJson()` returns a copy of the full Android presentation object.
 
 `data` contains Firebase's string-valued custom data. On sends that preserve JSON types, `customData` also contains numbers, booleans, nulls, arrays, and objects, with literal strings kept as strings. It includes custom keys that share a name with a notification display field, such as `title`. Both are available in notification and button callbacks.
 
