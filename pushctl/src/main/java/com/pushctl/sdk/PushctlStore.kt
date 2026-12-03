@@ -46,9 +46,19 @@ internal class PushctlStore(context: Context) {
 
     @Synchronized
     fun enqueueEvent(event: JSONObject) {
-        val events = queuedEvents()
-        events.put(event)
-        preferences.edit().putString(EVENTS, events.toString()).commit()
+        val eventId = event.optString("event_id")
+        val existing = queuedEvents()
+        val retained = ArrayList<JSONObject>(existing.length() + 1)
+        for (index in 0 until existing.length()) {
+            val queued = existing.optJSONObject(index) ?: continue
+            if (queued.optString("event_id") == eventId) return
+            retained += queued
+        }
+        retained += event
+        // Delivery analytics are best effort: keep a bounded backlog when the API is unreachable for a long time.
+        val events = JSONArray()
+        retained.drop((retained.size - MAX_QUEUED_EVENTS).coerceAtLeast(0)).forEach(events::put)
+        preferences.edit().putString(EVENTS, events.toString()).apply()
     }
 
     @Synchronized
@@ -57,14 +67,15 @@ internal class PushctlStore(context: Context) {
     }.getOrDefault(JSONArray())
 
     @Synchronized
-    fun removeEvent(eventId: String) {
+    fun removeEvents(eventIds: Set<String>) {
+        if (eventIds.isEmpty()) return
         val retained = JSONArray()
         val events = queuedEvents()
         for (index in 0 until events.length()) {
             val event = events.optJSONObject(index) ?: continue
-            if (event.optString("event_id") != eventId) retained.put(event)
+            if (event.optString("event_id") !in eventIds) retained.put(event)
         }
-        preferences.edit().putString(EVENTS, retained.toString()).commit()
+        preferences.edit().putString(EVENTS, retained.toString()).apply()
     }
 
     fun saveConfiguration(configuration: PushctlConfiguration) {
@@ -101,5 +112,6 @@ internal class PushctlStore(context: Context) {
         const val CHANNEL_ID = "channel_id"
         const val CHANNEL_NAME = "channel_name"
         const val NOTIFICATION_ICON = "notification_icon"
+        const val MAX_QUEUED_EVENTS = 500
     }
 }

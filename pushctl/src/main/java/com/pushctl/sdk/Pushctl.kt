@@ -45,6 +45,8 @@ object Pushctl {
     private val registrationTimeoutExecutor = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var registrationStatus = PushctlRegistrationStatus.UNREGISTERED
     @Volatile private var lastRegistrationError: Throwable? = null
+    @Volatile private var registrationGeneration = 0
+    @Volatile private var registrationRetryDelayMillis = PushctlApiClient.INITIAL_RETRY_DELAY_MILLIS
     @Volatile internal var notificationCustomizer: PushctlNotificationCustomizer? = null
         private set
 
@@ -108,26 +110,29 @@ object Pushctl {
     @JvmStatic
     fun login(externalUserId: String, callback: PushctlOperationCallback) {
         require(externalUserId.isNotBlank()) { "externalUserId must not be blank" }
-        val sdkStore = requireStore()
-        if (!sdkStore.isRegistered) {
-            callback.onComplete(PushctlRegistrationException("The installation has not been registered with Pushctl yet."))
-            return
-        }
-        client?.update(org.json.JSONObject().put("user_id", externalUserId)) { error ->
-            if (error == null) sdkStore.externalUserId = externalUserId
-            callback.onComplete(error)
-        }
+        changeExternalUserId(externalUserId, callback)
     }
 
     @JvmStatic
     fun logout(callback: PushctlOperationCallback) {
+        changeExternalUserId(null, callback)
+    }
+
+    /**
+     * Every registration request carries the saved user, so a change that cannot reach the API now is still
+     * applied at the next successful registration. Only a change the API refuses is discarded.
+     */
+    private fun changeExternalUserId(externalUserId: String?, callback: PushctlOperationCallback) {
         val sdkStore = requireStore()
         if (!sdkStore.isRegistered) {
+            sdkStore.externalUserId = externalUserId
             callback.onComplete(PushctlRegistrationException("The installation has not been registered with Pushctl yet."))
             return
         }
-        client?.update(org.json.JSONObject().put("user_id", org.json.JSONObject.NULL)) { error ->
-            if (error == null) sdkStore.externalUserId = null
+        val userId: Any = externalUserId ?: org.json.JSONObject.NULL
+        val sdkClient = client ?: return callback.onComplete(PushctlRegistrationException("Call Pushctl.initialize() first"))
+        sdkClient.update(org.json.JSONObject().put("user_id", userId)) { error ->
+            if (error == null || !PushctlApiClient.isPermanentFailure(error)) sdkStore.externalUserId = externalUserId
             callback.onComplete(error)
         }
     }
@@ -191,10 +196,9 @@ object Pushctl {
             else -> Unit
         }
         registrationTimeoutExecutor.schedule({
+            // A timeout only ends this wait. Registration keeps retrying and the saved state is left intact.
             if (completed.compareAndSet(false, true) && removeRegistrationListener(listener)) {
-                val error = PushctlRegistrationException("Timed out waiting for Firebase and confirmed Pushctl registration.")
-                reportRegistrationFailure(error)
-                callback.onComplete(error)
+                callback.onComplete(PushctlRegistrationException("Timed out waiting for Firebase and confirmed Pushctl registration."))
             }
         }, timeoutMillis, TimeUnit.MILLISECONDS)
     }
@@ -303,24 +307,83 @@ object Pushctl {
         return true
     }
 
+    @Synchronized
     internal fun setPushIdentifier(identifier: String, type: String = "fcm_fid") {
         val sdkStore = store ?: return
         if (sdkStore.pushToken != identifier) sdkStore.isRegistered = false
         sdkStore.providerIdentifierType = type
         sdkStore.pushToken = identifier
-        registrationStatus = PushctlRegistrationStatus.REGISTERING
-        lastRegistrationError = null
-        client?.register(identifier) { error ->
-            if (error == null) {
-                sdkStore.isRegistered = true
-                registrationStatus = PushctlRegistrationStatus.REGISTERED
-                val state = subscriptionState()
-                registrationListeners.forEach { it.onRegistered(state) }
-            } else {
-                reportRegistrationFailure(error)
+        registrationRetryDelayMillis = PushctlApiClient.INITIAL_RETRY_DELAY_MILLIS
+        synchronizeRegistration(sdkStore, identifier)
+    }
+
+    /**
+     * Sends the installation to the API. A confirmed installation stays registered while the API is unreachable,
+     * and the request is retried with backoff; only a refusal by the API marks the registration as failed.
+     */
+    @Synchronized
+    private fun synchronizeRegistration(sdkStore: PushctlStore, identifier: String) {
+        val sdkClient = client ?: return
+        val generation = ++registrationGeneration
+        if (!sdkStore.isRegistered) {
+            registrationStatus = PushctlRegistrationStatus.REGISTERING
+            lastRegistrationError = null
+        }
+        sdkClient.register(identifier) { error ->
+            val outcome = synchronized(this) {
+                if (generation != registrationGeneration || store !== sdkStore || sdkStore.pushToken != identifier) {
+                    return@register
+                }
+                when {
+                    error == null -> {
+                        sdkStore.isRegistered = true
+                        registrationStatus = PushctlRegistrationStatus.REGISTERED
+                        lastRegistrationError = null
+                        registrationRetryDelayMillis = PushctlApiClient.INITIAL_RETRY_DELAY_MILLIS
+                        RegistrationOutcome.REGISTERED
+                    }
+                    PushctlApiClient.isPermanentFailure(error) -> {
+                        sdkStore.isRegistered = false
+                        registrationStatus = PushctlRegistrationStatus.FAILED
+                        lastRegistrationError = error
+                        RegistrationOutcome.REFUSED
+                    }
+                    else -> {
+                        val delay = registrationRetryDelayMillis
+                        registrationRetryDelayMillis = (delay * 2).coerceAtMost(PushctlApiClient.MAX_RETRY_DELAY_MILLIS)
+                        sdkClient.schedule(delay) {
+                            synchronized(this) {
+                                if (generation == registrationGeneration && store === sdkStore && sdkStore.pushToken == identifier) {
+                                    synchronizeRegistration(sdkStore, identifier)
+                                }
+                            }
+                        }
+                        if (sdkStore.isRegistered) {
+                            RegistrationOutcome.KEPT
+                        } else {
+                            registrationStatus = PushctlRegistrationStatus.FAILED
+                            lastRegistrationError = error
+                            RegistrationOutcome.RETRYING
+                        }
+                    }
+                }
+            }
+            when (outcome) {
+                RegistrationOutcome.REGISTERED -> {
+                    val state = subscriptionState()
+                    registrationListeners.forEach { it.onRegistered(state) }
+                }
+                RegistrationOutcome.KEPT -> Log.w(TAG, "Pushctl API unavailable; keeping the confirmed registration and retrying", error)
+                RegistrationOutcome.REFUSED, RegistrationOutcome.RETRYING -> {
+                    val failure = checkNotNull(error)
+                    if (outcome == RegistrationOutcome.RETRYING) Log.w(TAG, "Pushctl registration failed; retrying", failure)
+                    registrationListeners.forEach { it.onRegistrationFailed(failure) }
+                }
             }
         }
     }
+
+    private enum class RegistrationOutcome { REGISTERED, KEPT, REFUSED, RETRYING }
 
     internal fun report(type: PushctlEventType, notification: PushctlNotification, actionId: String? = null) {
         client?.report(type, notification, actionId)

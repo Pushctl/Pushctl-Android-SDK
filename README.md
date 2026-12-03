@@ -10,7 +10,7 @@ The SDK is published to Maven Central. Make sure `google()` and `mavenCentral()`
 
 ```kotlin
 dependencies {
-    implementation("com.pushctl:pushctl-android:0.4.0")
+    implementation("com.pushctl:pushctl-android:0.5.0")
 }
 ```
 
@@ -31,26 +31,31 @@ Ask for permission from an Activity when the timing is right:
 Pushctl.requestPermission(this)
 ```
 
-Wait until Firebase registration has been confirmed by the Pushctl API before disabling another notification provider:
+Pushctl never blocks app startup. Registration, login and delivery events run in the background, and the SDK keeps working when the Pushctl API is unavailable:
+
+- A confirmed installation stays registered while the API is unreachable. Registration is retried with backoff.
+- Delivery events are queued (up to 500) and sent once the API is reachable again. An event the API rejects is dropped instead of holding up the queue.
+
+Don't wait for registration during startup. Use `waitForRegistration` only for work that needs a confirmed installation, such as disabling another notification provider:
 
 ```kotlin
 Pushctl.waitForRegistration { error ->
     if (error == null) {
         // Pushctl.subscriptionState().isRegistered is now true.
     } else {
-        Log.e("Pushctl", "Registration failed", error)
+        Log.w("Pushctl", "Not registered yet", error)
     }
 }
 ```
 
-Registration changes are also available as listener callbacks. Associate the confirmed installation with your signed-in user only after readiness. Login and logout callbacks run after the API accepts the change and receive any error:
+Registration changes are also available as listener callbacks. Associate the installation with your signed-in user. The callback receives an error when the API could not confirm the change. Pushctl keeps the user locally and applies it at the next successful registration, unless the API refused it, so the app can continue:
 
 ```kotlin
 Pushctl.login(user.id) { error ->
-    if (error != null) Log.e("Pushctl", "Login failed", error)
+    if (error != null) Log.w("Pushctl", "Login not confirmed yet", error)
 }
 Pushctl.logout { error ->
-    if (error != null) Log.e("Pushctl", "Logout failed", error)
+    if (error != null) Log.w("Pushctl", "Logout not confirmed yet", error)
 }
 ```
 
@@ -169,6 +174,6 @@ The host app must apply the Google Services plugin and include its Firebase `goo
 Push a semantic-version tag to publish the package to GitHub Packages and, when its signing and Central Portal secrets are configured, Maven Central. The workflow also creates a GitHub release:
 
 ```shell
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.5.0
+git push origin v0.5.0
 ```
