@@ -299,6 +299,22 @@ object Pushctl {
         NotificationManagerCompat.from(context).cancel(tag, id)
     }
 
+    /**
+     * Removes the Pushctl notifications shown in the notification drawer. Notifications posted by the app itself or by
+     * other SDKs, and live updates that are still in progress, are left in place.
+     */
+    @JvmStatic
+    fun clearAllNotifications(context: Context) {
+        val manager = NotificationManagerCompat.from(context)
+        manager.activeNotifications
+            .filter {
+                val extras = it.notification.extras
+                extras.getBoolean(PushctlAndroidRenderer.EXTRA_PUSHCTL_NOTIFICATION) &&
+                    extras.getString(PushctlNotificationActionReceiver.EXTRA_LIVE_UPDATE_GENERATION) == null
+            }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
+
     internal fun bootstrap(context: Context): Boolean {
         if (applicationContext != null) return true
         val sdkStore = PushctlStore(context.applicationContext)

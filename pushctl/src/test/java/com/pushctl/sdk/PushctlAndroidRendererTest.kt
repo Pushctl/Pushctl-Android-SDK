@@ -112,6 +112,30 @@ class PushctlAndroidRendererTest {
     }
 
     @Test
+    fun `clears only Pushctl notifications`() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+        shadowOf(manager).setNotificationsEnabled(true)
+        val configuration = PushctlConfiguration("mobile-token")
+        val notification = requireNotNull(PushctlPayload.parse(mapOf(
+            "_push" to """{"notification_id":"notification","delivery_id":"clear-me"}""",
+            "title" to "Order shipped",
+        )))
+        assertTrue(PushctlAndroidRenderer(context).display(notification, configuration))
+        val appNotification = NotificationCompat.Builder(context, configuration.notificationChannelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Uploading video")
+            .build()
+        manager.notify("app", 7, appNotification)
+
+        Pushctl.clearAllNotifications(context)
+
+        val remaining = manager.activeNotifications.single()
+        assertEquals("app", remaining.tag)
+        assertEquals(7, remaining.id)
+    }
+
+    @Test
     fun `renders configured Android action metadata and returns the selected reply text`() {
         val context = RuntimeEnvironment.getApplication()
         val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))

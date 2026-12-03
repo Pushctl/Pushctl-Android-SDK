@@ -8,7 +8,7 @@ Compile the host app with Android SDK 37 or later and use AndroidX Core 1.19.1 o
 
 ```kotlin
 dependencies {
-    implementation("com.pushctl:pushctl-android:0.5.0")
+    implementation("com.pushctl:pushctl-android:0.5.1")
     implementation("androidx.core:core:1.19.1")
 }
 ```

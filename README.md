@@ -10,7 +10,7 @@ The SDK is published to Maven Central. Make sure `google()` and `mavenCentral()`
 
 ```kotlin
 dependencies {
-    implementation("com.pushctl:pushctl-android:0.5.0")
+    implementation("com.pushctl:pushctl-android:0.5.1")
 }
 ```
 
@@ -87,6 +87,8 @@ Pushctl.addBackgroundMessageListener { notification ->
 ```
 
 For a background action, enqueue longer work from the native callback. For an inline reply, update or dismiss the notification once the app processes the text. `Pushctl.dismissNotification(context, event.notification)` dismisses an SDK-rendered notification using its original ID and tag.
+
+`Pushctl.clearAllNotifications(context)` removes every notification Pushctl rendered from the notification drawer, for example when the app opens. Notifications posted by the app itself or by other SDKs, and live updates that are still in progress, are left in place. Notifications rendered by SDK versions before 0.5.1 are not recognized.
 
 Use the button's `android` object to set `semantic_action`, `allow_generated_replies`, and `contextual`. A contextual action uses the notification's icon if the button has no available icon. For an inline reply, add `input.choices` to offer predefined text and set `input.allow_free_form_input` to `false` for a choice-only reply. Set `input.edit_choices_before_sending` to `auto`, `disabled`, or `enabled`. Editing requires free-form input. The selected or edited text arrives in the same `inputText` field. Android applies these settings where supported by the device, and controls the built-in actions of native call-style notifications.
 
@@ -174,6 +176,6 @@ The host app must apply the Google Services plugin and include its Firebase `goo
 Push a semantic-version tag to publish the package to GitHub Packages and, when its signing and Central Portal secrets are configured, Maven Central. The workflow also creates a GitHub release:
 
 ```shell
-git tag v0.5.0
-git push origin v0.5.0
+git tag v0.5.1
+git push origin v0.5.1
 ```

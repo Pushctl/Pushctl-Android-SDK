@@ -111,6 +111,7 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             }
         }
         customizer?.customize(notification, builder)
+        builder.extras.putBoolean(EXTRA_PUSHCTL_NOTIFICATION, true)
         generation?.let { builder.extras.putString(EXTRA_LIVE_UPDATE_GENERATION, it) }
 
         val result = PushctlFirebaseNotification.Post(tag, id, builder.build())
@@ -275,6 +276,9 @@ internal class PushctlAndroidRenderer(private val context: Context) {
     }
 
     companion object {
+        /** Marks notifications that Pushctl rendered, so they can be told apart from the app's own. */
+        internal const val EXTRA_PUSHCTL_NOTIFICATION = "com.pushctl.sdk.RENDERED"
+
         internal fun identity(notification: PushctlNotification): Pair<String?, Int> {
             val tag = notification.androidOptions.tag
             val id = notification.androidOptions.id ?: if (tag == null) notification.deliveryId.hashCode() else 0

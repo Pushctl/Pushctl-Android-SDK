@@ -142,7 +142,7 @@ internal class PushctlApiClient(
     }
 
     internal companion object {
-        const val SDK_VERSION = "0.5.0"
+        const val SDK_VERSION = "0.5.1"
         const val INITIAL_RETRY_DELAY_MILLIS = 30_000L
         const val MAX_RETRY_DELAY_MILLIS = 15 * 60_000L
         private const val REMOVAL_BATCH_SIZE = 25
