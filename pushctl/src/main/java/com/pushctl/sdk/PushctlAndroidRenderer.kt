@@ -1,6 +1,7 @@
 package com.pushctl.sdk
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -281,7 +282,7 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         // identifier and request code. Otherwise FLAG_UPDATE_CURRENT would overwrite one notification's tap with another's.
         if (appIntent != null && Build.VERSION.SDK_INT >= 29) appIntent.identifier = identity.toString()
         val requestCode = if (appIntent != null) identity.toString().hashCode() else 0
-        return PendingIntent.getActivity(context, requestCode, intent, flags)
+        return PendingIntent.getActivity(context, requestCode, intent, flags, iconSplashScreenOptions())
     }
 
     /**
@@ -301,6 +302,16 @@ internal class PushctlAndroidRenderer(private val context: Context) {
     }
 
     companion object {
+        /**
+         * Since Android 13 a launch that does not come from the launcher shows the splash screen as a plain background
+         * without the app's icon. A tap that starts the app would then show an empty screen until the app draws, so the
+         * tap asks for the same splash screen a launch from the launcher shows.
+         */
+        internal fun iconSplashScreenOptions(): Bundle? {
+            if (Build.VERSION.SDK_INT < 33) return null
+            return ActivityOptions.makeBasic().setSplashScreenStyle(android.window.SplashScreen.SPLASH_SCREEN_STYLE_ICON).toBundle()
+        }
+
         /** Marks notifications that Pushctl rendered, so they can be told apart from the app's own. */
         internal const val EXTRA_PUSHCTL_NOTIFICATION = "com.pushctl.sdk.RENDERED"
 

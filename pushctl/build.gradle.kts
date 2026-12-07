@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.pushctl"
-version = System.getenv("RELEASE_VERSION") ?: "0.5.2"
+version = System.getenv("RELEASE_VERSION") ?: "0.5.3"
 
 val javadocJar by tasks.registering(Jar::class) {
     archiveClassifier.set("javadoc")
