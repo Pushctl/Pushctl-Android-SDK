@@ -10,7 +10,7 @@ The SDK is published to Maven Central. Make sure `google()` and `mavenCentral()`
 
 ```kotlin
 dependencies {
-    implementation("com.pushctl:pushctl-android:0.5.1")
+    implementation("com.pushctl:pushctl-android:0.5.2")
 }
 ```
 
@@ -66,6 +66,8 @@ Pushctl.addNotificationClickListener { notification ->
     notification.actionUrl?.let(router::open)
 }
 ```
+
+A tap opens your launcher activity directly, or the activity that the notification's `click_action` names. A running activity receives it in `onNewIntent`. Pushctl reads the tap from activities that extend `ComponentActivity`, such as `AppCompatActivity`. From other activities, forward the intent in `onCreate` and `onNewIntent` to `Pushctl.handleNotificationOpen(intent)`. A tap that arrives before `initialize` reaches the listener right away. Its delivery event is sent after `initialize`.
 
 ### Action buttons and background messages
 
@@ -176,6 +178,6 @@ The host app must apply the Google Services plugin and include its Firebase `goo
 Push a semantic-version tag to publish the package to GitHub Packages and, when its signing and Central Portal secrets are configured, Maven Central. The workflow also creates a GitHub release:
 
 ```shell
-git tag v0.5.1
-git push origin v0.5.1
+git tag v0.5.2
+git push origin v0.5.2
 ```

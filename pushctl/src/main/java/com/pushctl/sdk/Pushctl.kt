@@ -16,9 +16,12 @@ import android.media.AudioAttributes
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.OnNewIntentProvider
+import androidx.core.util.Consumer
 import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
+import java.util.WeakHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -26,11 +29,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object Pushctl {
     private const val PERMISSION_REQUEST_CODE = 9401
+    private const val PENDING_REPORT_LIMIT = 16
     private var applicationContext: Context? = null
     private var configuration: PushctlConfiguration? = null
     private var store: PushctlStore? = null
     private var client: PushctlApiClient? = null
     private var lifecycleCallbacksRegistered = false
+    private val newIntentListeners = WeakHashMap<Activity, Consumer<Intent>>()
+    private val pendingReports = ArrayDeque<() -> Unit>()
     @Volatile private var startedActivityCount = 0
     private val clickListeners = PushctlInteractionListeners<PushctlNotification, PushctlNotificationListener> { listener, notification ->
         listener.onNotification(notification)
@@ -77,6 +83,8 @@ object Pushctl {
             reportRegistrationFailure(error)
         }
         sdkStore.pushToken?.let { setPushIdentifier(it, sdkStore.providerIdentifierType) }
+        val reports = synchronized(pendingReports) { pendingReports.toList().also { pendingReports.clear() } }
+        reports.forEach { it() }
         client?.flush()
     }
 
@@ -401,8 +409,16 @@ object Pushctl {
 
     private enum class RegistrationOutcome { REGISTERED, KEPT, REFUSED, RETRYING }
 
+    /**
+     * A tap can open the app before it calls [initialize]. Its event then waits in memory and is sent once the SDK
+     * is configured.
+     */
     internal fun report(type: PushctlEventType, notification: PushctlNotification, actionId: String? = null) {
-        client?.report(type, notification, actionId)
+        client?.let { return it.report(type, notification, actionId) }
+        synchronized(pendingReports) {
+            if (pendingReports.size == PENDING_REPORT_LIMIT) pendingReports.removeFirst()
+            pendingReports.addLast { client?.report(type, notification, actionId) }
+        }
     }
 
     internal fun notifyClick(notification: PushctlNotification) {
@@ -438,7 +454,13 @@ object Pushctl {
                 syncPermission()
                 handleNotificationOpen(activity.intent)
             }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                // A tap on a notification while the activity runs arrives in onNewIntent, not in activity.intent.
+                val provider = activity as? OnNewIntentProvider ?: return
+                val listener = Consumer<Intent> { handleNotificationOpen(it) }
+                newIntentListeners[activity] = listener
+                provider.addOnNewIntentListener(listener)
+            }
             override fun onActivityStarted(activity: Activity) {
                 startedActivityCount += 1
             }
@@ -447,23 +469,43 @@ object Pushctl {
                 startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) = Unit
+            override fun onActivityDestroyed(activity: Activity) {
+                val listener = newIntentListeners.remove(activity) ?: return
+                (activity as? OnNewIntentProvider)?.removeOnNewIntentListener(listener)
+            }
         })
     }
 
+    /**
+     * Delivers a notification tap that opened [intent]: the body, a button that opens the app, or a notification that
+     * Firebase displayed. The SDK calls it for activity launches and, on activities that provide onNewIntent
+     * listeners, for new intents. Forward intents from other activities yourself. Each tap is delivered once.
+     */
     @JvmStatic
     fun handleNotificationOpen(intent: Intent?) {
         if (intent == null) return
-        val notification = if (intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_ACTION) == PushctlNotificationActionReceiver.ACTION_OPEN) {
-            PushctlPayload.decode(intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION))?.also {
-                intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_ACTION)
-                intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION)
+        val operation = intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_ACTION)
+        if (operation != PushctlNotificationActionReceiver.ACTION_OPEN && operation != PushctlNotificationActionReceiver.ACTION_BUTTON) {
+            val notification = PushctlPayload.takeFirebaseOpen(intent) ?: return
+            report(PushctlEventType.OPENED, notification)
+            notifyClick(notification)
+            return
+        }
+        val notification = PushctlPayload.decode(intent.getStringExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION))
+        val action = if (operation == PushctlNotificationActionReceiver.ACTION_BUTTON && notification != null) {
+            PushctlNotificationActionReceiver.action(intent, notification)
+        } else null
+        intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_ACTION)
+        intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_NOTIFICATION)
+        intent.removeExtra(PushctlNotificationActionReceiver.EXTRA_BUTTON_ID)
+        when {
+            notification == null -> Unit
+            action != null -> notifyAction(action)
+            operation == PushctlNotificationActionReceiver.ACTION_OPEN -> {
+                report(PushctlEventType.OPENED, notification)
+                notifyClick(notification)
             }
-        } else {
-            PushctlPayload.takeFirebaseOpen(intent)
-        } ?: return
-        report(PushctlEventType.OPENED, notification)
-        notifyClick(notification)
+        }
     }
 
     private fun requireStore(): PushctlStore = store ?: error("Call Pushctl.initialize() first")

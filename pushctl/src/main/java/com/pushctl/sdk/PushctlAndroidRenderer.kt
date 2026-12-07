@@ -261,10 +261,14 @@ internal class PushctlAndroidRenderer(private val context: Context) {
         button: PushctlNotificationButton? = null,
         liveUpdateGeneration: String? = null,
     ): PendingIntent {
-        val target = if (opensApp) PushctlNotificationOpenActivity::class.java else PushctlNotificationActionReceiver::class.java
         val identity = Uri.Builder().scheme("pushctl").authority("notification").appendPath(notification.deliveryId)
             .appendPath(operation).apply { button?.let { appendPath(it.id) } }.build()
-        val intent = Intent(context, target).setData(identity).putExtra(EXTRA_ACTION, operation).putExtra(EXTRA_NOTIFICATION, encoded)
+        val appIntent = if (opensApp) appIntent(notification, operation) else null
+        val intent = appIntent ?: Intent(
+            context,
+            if (opensApp) PushctlNotificationOpenActivity::class.java else PushctlNotificationActionReceiver::class.java,
+        ).setData(identity)
+        intent.putExtra(EXTRA_ACTION, operation).putExtra(EXTRA_NOTIFICATION, encoded)
         button?.let { intent.putExtra(EXTRA_BUTTON_ID, it.id) }
         liveUpdateGeneration?.let { intent.putExtra(EXTRA_LIVE_UPDATE_GENERATION, it) }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or when {
@@ -272,7 +276,28 @@ internal class PushctlAndroidRenderer(private val context: Context) {
             Build.VERSION.SDK_INT >= 31 -> PendingIntent.FLAG_MUTABLE
             else -> 0
         }
-        return if (opensApp) PendingIntent.getActivity(context, 0, intent, flags) else PendingIntent.getBroadcast(context, 0, intent, flags)
+        if (!opensApp) return PendingIntent.getBroadcast(context, 0, intent, flags)
+        // The app's own activity carries no Pushctl data URI, so it is told apart from the other taps by its
+        // identifier and request code. Otherwise FLAG_UPDATE_CURRENT would overwrite one notification's tap with another's.
+        if (appIntent != null && Build.VERSION.SDK_INT >= 29) appIntent.identifier = identity.toString()
+        val requestCode = if (appIntent != null) identity.toString().hashCode() else 0
+        return PendingIntent.getActivity(context, requestCode, intent, flags)
+    }
+
+    /**
+     * Opens the app's activity directly, without a trampoline activity in between, so a tap shows the app after a
+     * single transition. A tap on the body follows the notification's `click_action` when it names an activity of
+     * this app. Returns null when the app has no launcher activity; the tap then goes through the trampoline.
+     */
+    private fun appIntent(notification: PushctlNotification, operation: String): Intent? {
+        val packageManager = context.packageManager
+        val clickAction = if (operation == ACTION_OPEN) notification.androidOptions.toJson().stringOrNull("click_action") else null
+        val target = clickAction?.let { Intent(it).setPackage(context.packageName) }
+            ?.takeIf { it.resolveActivity(packageManager) != null }
+            ?: packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: return null
+        // SINGLE_TOP hands the tap to a running activity in onNewIntent instead of recreating it.
+        return target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 
     companion object {
